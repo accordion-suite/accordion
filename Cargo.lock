@@ -5,7 +5,7 @@ version = 4
 [[package]]
 name = "accordion-core"
 version = "0.1.0"
-source = "git+https://github.com/accordion-suite/accordion-core#557052fecc30c2abda433248dacdd9c4b89e8cd3"
+source = "git+https://github.com/accordion-suite/accordion-core#bccbb135b37aeac544edbacba56c76fbee79bec7"
 dependencies = [
  "accordion-sandbox",
  "accordion-types",
@@ -37,7 +37,7 @@ dependencies = [
 [[package]]
 name = "accordion-docs"
 version = "0.1.0"
-source = "git+https://github.com/accordion-suite/accordion-docs#b2d4a4686e3a55cdf1d0dedf62c2ce71c6c01524"
+source = "git+https://github.com/accordion-suite/accordion-docs#032b65d94297e6f7aa9d4c3b9b444c7cc2481c1e"
 dependencies = [
  "accordion-core",
  "accordion-module",
@@ -118,7 +118,7 @@ dependencies = [
 [[package]]
 name = "accordion-module"
 version = "0.1.0"
-source = "git+https://github.com/accordion-suite/accordion-core#557052fecc30c2abda433248dacdd9c4b89e8cd3"
+source = "git+https://github.com/accordion-suite/accordion-core#bccbb135b37aeac544edbacba56c76fbee79bec7"
 dependencies = [
  "accordion-core",
  "accordion-types",
@@ -150,7 +150,7 @@ dependencies = [
 [[package]]
 name = "accordion-sandbox"
 version = "0.1.0"
-source = "git+https://github.com/accordion-suite/accordion-core#557052fecc30c2abda433248dacdd9c4b89e8cd3"
+source = "git+https://github.com/accordion-suite/accordion-core#bccbb135b37aeac544edbacba56c76fbee79bec7"
 dependencies = [
  "landlock",
  "libc",
@@ -201,7 +201,7 @@ dependencies = [
 [[package]]
 name = "accordion-sync"
 version = "0.1.0"
-source = "git+https://github.com/accordion-suite/accordion-core#557052fecc30c2abda433248dacdd9c4b89e8cd3"
+source = "git+https://github.com/accordion-suite/accordion-core#bccbb135b37aeac544edbacba56c76fbee79bec7"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -229,7 +229,7 @@ dependencies = [
 [[package]]
 name = "accordion-types"
 version = "0.1.0"
-source = "git+https://github.com/accordion-suite/accordion-core#557052fecc30c2abda433248dacdd9c4b89e8cd3"
+source = "git+https://github.com/accordion-suite/accordion-core#bccbb135b37aeac544edbacba56c76fbee79bec7"
 dependencies = [
  "serde",
  "uuid",
