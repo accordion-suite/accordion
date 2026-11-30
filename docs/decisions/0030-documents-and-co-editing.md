@@ -352,7 +352,7 @@ This waits until Docs' own documents work. It also needs a test set of real Word
 
 ### Testing
 
-- **The two schemas agree:** a set of sample documents goes through ProseMirror's HTML output and the server's, and the results must match.
+- **The two schemas agree:** sample documents that between them use every node, mark, and attribute of the editor's schema (the web's test fails when one isn't used) are written into co-editing states by y-prosemirror, as the editor writes them. The server reads each, writes its file and its own state, and both must read back as what it read. The editor then reads the server's states, which must be the samples again. Where the two schemas meet is the co-editing state, since the editor never reads the server's HTML, so the samples go through that, and the file is checked on the server's side. Both repos keep copies of both sides' states, so each repo's tests run alone, and with both repos side by side, each checks that the copies match.
 - **Co-editing:** two and three simulated editors type at once, with dropped connections and a server restart in the middle, and end up with the same document and file.
 - **Outside changes:** restoring an older version, a synced edit, and a WebDAV save each make the document match the file, and comments survive where their text does.
 - **Access:** every address and the WebSocket, for the owner, an editor, a commenter, a viewer, and someone with no access, as Drive's access test does. Losing access closes the connection.
