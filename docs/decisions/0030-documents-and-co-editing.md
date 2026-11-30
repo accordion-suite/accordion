@@ -226,6 +226,7 @@ The state is about 1.6 times the text, and loading is cheap enough to do each ti
 - **A data block holds the rest,** as `<script type="application/x-accordion-docs">`, which browsers neither run nor show. It holds the CRDT state, the comment threads, and a format version.
 - **Each image is stored once,** in the body as a `data:` address. The state refers to it by its hash.
 - **Drive knows a document by the marker at its start,** checked when the file is saved, so a web page someone uploads stays a web page.
+- **A file that has been a document stays one,** even when another program saves it without the marker, as HTML editors and LibreOffice do through a synced folder or WebDAV. Docs remembers each file it has seen as a document (`docs_documents`), so the file keeps its place in Docs, its comments, and its shares. Docs takes in the other program's text as a change from outside, then saves its own page over it, with the marker, the co-editing state, and the comments, as soon as the document is open: the other program's page stays in the history as the version before. Settled with the developer on November 30, 2026, after decision 30's outside-change tests showed such a save dropping the document from Docs and stranding its comments.
 - **At most 50 MB,** and images are scaled down to 2,560 pixels on their long side when they're added, by the sandboxed worker, which also checks them.
 
 ### Opening and editing
@@ -249,6 +250,7 @@ A document's file can change without Docs: someone restores an older version, a 
 
 - **If the file's state already contains everything Docs has,** Docs adopts it. This covers a server restored from a backup.
 - **Otherwise, Docs takes in the change to the file's body.** It works out the difference between the body as it was last saved and the file, and applies it as edits amid any edits made since, as a three-way merge would. Anyone in the document sees the change happen, typing that wasn't saved yet isn't lost, and comments stay wherever their text survives. This is what makes restoring an old version work: merging an older state would bring nothing back, but the difference from the saved body takes the later text out.
+- **The difference is worked out block by block, then inside paragraphs.** Blocks that are the same in both stay, wherever they are. Between them, a paragraph or heading that's mostly the same is edited only where its text or layout differs, and any other block is replaced. A comment or someone's typing in a replaced block goes with it, so this keeps both wherever the text survives. Found by decision 30's outside-change tests on November 30, 2026: Docs replaced every block between the first and last that changed, which lost typing and comments in paragraphs the change never touched.
 - **The file's body always wins over its state,** since the body is what another program edited.
 
 ### Safety
