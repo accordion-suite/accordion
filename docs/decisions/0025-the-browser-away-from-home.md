@@ -122,6 +122,24 @@ From then on, their files are in File Explorer and the server's name works in th
 - **If the computer already has a proxy or a setup script, the app leaves it alone.** It says that this computer's browser needs the WireGuard app away from home, and why. Merging with a work proxy's own script is left for later.
 - **Before its own key is registered, the proxy uses the setup's temporary key,** so the browser reaches only the sign-in, welcome, and approval pages.
 - **The tray menu gets Open Accordion,** which opens the server in the default browser.
+- **The script sends the server's names to `PROXY 127.0.0.1:<port>; DIRECT`,** so a browser left open after the app quits still reaches the server directly at home. Away from home, a direct connection fails, as it would without the app; HTTPS stops anything else at that address from passing as the server.
+- **The script and proxy run apart from syncing,** so a stuck sync can't leave them taking connections without answering. Firefox waits on such a script without end.
+- **The app removes the setting whenever it quits normally,** as well as when its last account is removed and when it's uninstalled.
+
+### When the app isn't running
+
+Measured December 2, 2026, on Windows 11 Home (build 26300) with Edge 158, Chrome 158, and Firefox 161, each headless with a new profile, with the setup script set in the per-user Internet Settings. A first check, with a script sending the test page to a proxy that wasn't there, reached nothing in any of the three, so each follows the setting.
+
+| Case | Edge | Chrome | Firefox |
+|---|---|---|---|
+| No setup script, first page | 1.0 s | 1.2 s | 1.0 s |
+| Nothing at the script's address, first page | 1.0 s, direct | 0.7 s, direct | 4.8 s, direct |
+| Nothing at the script's address, later requests | No delay | No delay | No delay |
+| The script's address takes the connection but never answers | 30 s, then direct | 30 s, then direct | Nothing loaded in 120 s |
+| The app quits while the browser is open, server sent to `PROXY` alone | Other sites fine; the server fails for about 30 s, then goes direct | Other sites fine; the server still failed after 40 s | Other sites fine; each request to the server fails after about 5 s |
+| The same with `PROXY …; DIRECT` | The server goes direct at once | The server goes direct at once | The server goes direct after about 4 s each time |
+
+So the app doesn't need a helper that keeps running, and adding `DIRECT` keeps the server reachable at home after the app quits. A hung app is the one case that breaks a browser, which is why the script and proxy run apart from syncing.
 
 ## Consequences
 
@@ -135,7 +153,6 @@ From then on, their files are in File Explorer and the server's name works in th
 
 ## Open questions
 
-- **When the app isn't running,** the setup script can't load. Check that Edge, Chrome, and Firefox fall back to connecting directly, rather than failing every site. If one doesn't, the app keeps a tiny helper running, or removes the setting when it quits.
-- **Browsers cache the setup script.** Check how quickly a new server account reaches an open browser, and whether the app has to tell Windows the setting changed.
+- **Browsers cache the setup script.** Check how quickly a new server account reaches an open browser, and whether the app has to tell Windows the setting changed. Edge read the script again about 30 seconds after it stopped loading; Chrome hadn't within 40 seconds (see [When the app isn't running](#when-the-app-isnt-running)).
 - **The Network page and Remote access page** should say when remote access can't work, such as behind carrier-grade NAT, before an admin sends anyone a setup.
 - **Whether the mapped network drive (WebDAV) follows the setup script** on Windows. It isn't needed with the app's own files in File Explorer, but some households may still use it.
