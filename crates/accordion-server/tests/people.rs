@@ -1069,3 +1069,116 @@ async fn admins_choose_when_videos_are_converted() {
         .await;
     assert_eq!(previews["convert_videos"], Value::Null);
 }
+
+#[tokio::test]
+async fn admins_at_home_manage_groups_and_everyone_can_list_them() {
+    let server = start().await;
+    let sam = server.add(&server.owner, "sam", "user").await;
+    let sam_id = server.id_of("sam").await;
+    let alex_id = server.id_of("alex").await;
+
+    // Everyone is there from the start, with every account in it.
+    let (status, groups) = server.send("GET", "/api/groups", Some(&sam), None).await;
+    assert_eq!(status, StatusCode::OK, "{groups}");
+    assert_eq!(groups.as_array().unwrap().len(), 1);
+    assert_eq!(groups[0]["name"], "Everyone");
+    assert_eq!(groups[0]["everyone"], true);
+    assert_eq!(groups[0]["members"], json!([alex_id, sam_id]));
+
+    // Only admins make groups, and only at home.
+    let kids = json!({ "name": "Kids", "members": [sam_id] });
+    let (status, _) = server
+        .send("POST", "/api/groups", Some(&sam), Some(kids.clone()))
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = send(
+        &server.away,
+        "POST",
+        "/api/groups",
+        Some(&server.owner),
+        Some(kids.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, group) = server
+        .send("POST", "/api/groups", Some(&server.owner), Some(kids))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{group}");
+    assert_eq!(group["members"], json!([sam_id]));
+    let id = group["id"].as_str().unwrap().to_owned();
+
+    let (status, body) = server
+        .send(
+            "POST",
+            "/api/groups",
+            Some(&server.owner),
+            Some(json!({ "name": "KIDS" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert!(error(&body).contains("already a group"));
+
+    let (status, group) = server
+        .send(
+            "PUT",
+            &format!("/api/groups/{id}/name"),
+            Some(&server.owner),
+            Some(json!({ "name": "Children" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(group["name"], "Children");
+    let (status, group) = server
+        .send(
+            "PUT",
+            &format!("/api/groups/{id}/members"),
+            Some(&server.owner),
+            Some(json!({ "members": [alex_id, sam_id] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(group["members"], json!([alex_id, sam_id]));
+
+    // Away from home, anyone signed in can still read them.
+    let (status, groups) = send(&server.away, "GET", "/api/groups", Some(&sam), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(groups[1]["name"], "Children");
+    let (status, _) = send(&server.away, "GET", "/api/groups", None, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    // Everyone can't be changed.
+    let everyone = groups[0]["id"].as_str().unwrap();
+    let (status, body) = server
+        .send(
+            "DELETE",
+            &format!("/api/groups/{everyone}"),
+            Some(&server.owner),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert!(error(&body).contains("Everyone"));
+
+    let (status, _) = server
+        .send("DELETE", &format!("/api/groups/{id}"), Some(&sam), None)
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = server
+        .send(
+            "DELETE",
+            &format!("/api/groups/{id}"),
+            Some(&server.owner),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = server
+        .send(
+            "DELETE",
+            &format!("/api/groups/{id}"),
+            Some(&server.owner),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}

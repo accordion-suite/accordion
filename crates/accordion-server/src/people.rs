@@ -43,7 +43,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/people/{id}/turn-on", post(turn_on))
 }
 
-fn check_admin(me: &SignedIn) -> Result<(), ApiError> {
+pub(crate) fn check_admin(me: &SignedIn) -> Result<(), ApiError> {
     if me.user.role.is_admin() {
         return Ok(());
     }
@@ -55,7 +55,7 @@ fn check_admin(me: &SignedIn) -> Result<(), ApiError> {
 
 /// Changes to accounts need a sign-in from the last 15 minutes, like other
 /// sensitive actions.
-fn check_recent(me: &SignedIn) -> Result<(), ApiError> {
+pub(crate) fn check_recent(me: &SignedIn) -> Result<(), ApiError> {
     if me.recently_authenticated {
         return Ok(());
     }
