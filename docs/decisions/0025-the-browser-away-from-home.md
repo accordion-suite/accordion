@@ -98,7 +98,7 @@ Cons: two installs and a tunnel to remember, which family members who aren't tec
 
 ### Setting up someone else's device
 
-- **On the People page, an admin selects Set up a computer next to a person.** It shows a link to the installer and a setup to copy, with a QR code too. The admin sends both to the person however they like, such as by email or chat.
+- **On the People page, an admin selects Set up a computer next to a person.** It shows a link to the installer and a setup to copy, with no QR code, since the app for Windows can't scan one. The admin sends both to the person however they like, such as by email or chat.
 - **For someone new, it replaces the welcome link.** The setup carries the welcome token, so the person sets their password from their own home.
 - **The setup holds no session.** It carries a temporary tunnel key, as decision 23's setups do, that reaches only the sign-in page, the welcome page, and the address that approves an app. The person signs in with their own password or passkey. The admin learns nothing that lets them in, which meets driver 4.
 - **It's for one person.** Approving the app works only for the account the admin named. Signing in as someone else through it fails, and the key is removed.

@@ -82,10 +82,9 @@ impl SetupView {
 struct MadeSetup {
     #[serde(flatten)]
     setup: SetupView,
-    /// What the person pastes into the app. Shown once.
+    /// What the person pastes into the app. Shown once. There's no QR code,
+    /// since the app for Windows has no way to scan one.
     text: String,
-    /// The same as a QR code, in SVG.
-    qr_code: String,
     /// Where the person downloads the app.
     installer: &'static str,
     /// Whether it works away from the home network, which needs remote
@@ -146,10 +145,6 @@ async fn make(
         }
         _ => false,
     };
-    let qr_code = crate::remote::qr_svg(&text).map_err(|err| {
-        tracing::error!(%err, "couldn't make a setup's QR code");
-        ApiError::server_problem()
-    })?;
     tracing::info!(user = %me.user.id, target = %id, away, "made a setup for a computer");
     let setup = SetupView::new(&state.identity, made.setup).await?;
     let mut response = (
@@ -157,7 +152,6 @@ async fn make(
         Json(MadeSetup {
             setup,
             text,
-            qr_code,
             installer: INSTALLER,
             away,
         }),
