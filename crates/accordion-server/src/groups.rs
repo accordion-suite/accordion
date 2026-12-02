@@ -1,5 +1,5 @@
-//! Groups (decision 35): named sets of people, which admins make on the
-//! **Groups** tab of People in Settings.
+//! Groups (decision 35): named sets of people, which admins make in the
+//! **Groups** card on the **People** page in Settings.
 //!
 //! Anyone signed in can list the groups and who's in them, as they can list
 //! people to share with. Making, renaming, changing, and deleting a group
@@ -42,17 +42,25 @@ struct GroupView {
     /// Who's in it, by name.
     members: Vec<UserId>,
     created_at: String,
+    /// How many items are shared with it, so an admin knows what deleting
+    /// it takes away.
+    shared: usize,
 }
 
-impl From<Group> for GroupView {
-    fn from(group: Group) -> Self {
-        Self {
+impl GroupView {
+    async fn new(state: &AppState, group: Group) -> Result<Self, ApiError> {
+        let shared = match &state.storage {
+            Some(storage) => storage.group_share_count(group.id).await?,
+            None => 0,
+        };
+        Ok(Self {
             id: group.id,
             name: group.name,
             everyone: group.everyone,
             members: group.members,
             created_at: group.created_at,
-        }
+            shared,
+        })
     }
 }
 
@@ -62,7 +70,11 @@ async fn list(
     Authenticated(_me): Authenticated,
 ) -> Result<Json<Vec<GroupView>>, ApiError> {
     let groups = state.identity.groups().await?;
-    Ok(Json(groups.into_iter().map(GroupView::from).collect()))
+    let mut views = Vec::with_capacity(groups.len());
+    for group in groups {
+        views.push(GroupView::new(&state, group).await?);
+    }
+    Ok(Json(views))
 }
 
 #[derive(Deserialize)]
@@ -86,7 +98,10 @@ async fn make(
         .make_group(&new.name, &new.members)
         .await?;
     tracing::info!(user = %me.user.id, group = %group.id, "made a group");
-    Ok((StatusCode::CREATED, Json(group.into())))
+    Ok((
+        StatusCode::CREATED,
+        Json(GroupView::new(&state, group).await?),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -108,7 +123,7 @@ async fn rename(
         .acting_as(actor(&me))
         .rename_group(id, &body.name)
         .await?;
-    Ok(Json(group.into()))
+    Ok(Json(GroupView::new(&state, group).await?))
 }
 
 #[derive(Deserialize)]
@@ -130,7 +145,7 @@ async fn set_members(
         .acting_as(actor(&me))
         .set_group_members(id, &body.members)
         .await?;
-    Ok(Json(group.into()))
+    Ok(Json(GroupView::new(&state, group).await?))
 }
 
 /// `DELETE /api/groups/{id}`: deletes a group. Its members stay.

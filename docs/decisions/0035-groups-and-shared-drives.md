@@ -42,7 +42,8 @@ The problem shared drives solve shows up as soon as a family shares a folder. A 
 - **A group receives a share the same way a person does.** Sharing a folder with "Kids" as viewers gives each of them viewer access, and someone who joins the group later gets it too. Someone who leaves loses it on their next request, as when a share is removed.
 - **Someone's access is still the highest level any share gives them,** whether to them directly or to a group they're in. Removing a person's own share doesn't remove what a group gives them, so the **Share** dialog says when someone also has access through a group.
 - **Groups are members of shared drives,** as people are (below).
-- **Deleting a group removes what it was given:** its shares and its places in shared drives. Before deleting, the admin sees what's shared with the group and which drives it's in.
+- **Deleting a group removes what it was given:** its shares and its places in shared drives. Before deleting, the admin sees how many items are shared with the group, and later which drives it's in. Only the count, since an admin can't otherwise see other people's file names.
+- **Sharing with a group rings each member's bell,** apart from whoever shared it, and the item's owner. **Shared with me** lists each item once, at the highest level any share gives, and names the group when that's how it reached someone.
 
 ### Options: where a group's share is stored
 
@@ -136,7 +137,7 @@ Google Drive also has a Contributor, who can add but not delete. Families rarely
 ## Build order
 
 1. **Groups:** identity's tables, the **Everyone** group, the **Groups** card, the admin log, and the bell. Built December 2, 2026.
-2. **Sharing with a group:** the second shares table, the access check, groups in the **Share** dialog, and **Shared with me** naming the group.
+2. **Sharing with a group:** the second shares table, the access check, groups in the **Share** dialog, and **Shared with me** naming the group. Built December 2, 2026.
 3. **Shared drives in core:** drive owners, roles, the access check, storage limits, each drive's trash, moving in and out, and the logs.
 4. **Shared drives in Drive and the web app:** the sidebar, making a drive, managing members, the trash, and the admins' **Shared drives** card.
 5. **Computers:** sync, the desktop app's `Shared drives` folder, WebDAV, and the plain view.
