@@ -156,7 +156,17 @@ So the app doesn't need a helper that keeps running, and adding `DIRECT` keeps t
 ## Build order
 
 1. **The proxy** (built December 2, 2026): `accordion-sync`'s `proxy` module; in the desktop app, the setting, removed when the app quits, when its last account goes, and by the uninstaller, and **Open Accordion**. Tested with Edge, Chrome, and Firefox on Windows 11, and through a real tunnel in the suite's `app_tunnel` test.
-2. **Setups for someone else:** identity, the temporary-key check, **Set up a computer** on the People page, pending setups in **Apps and devices**, and pasting a setup in the app.
+2. **Setups for someone else** (built December 2, 2026): identity, the temporary-key check, **Set up a computer** on the People page, pending setups in **Apps and devices**, and pasting a setup in the app. Tested through a real tunnel in the suite's `app_tunnel` tests, one for someone new from the welcome page to the app's own tunnel, one for someone else signing in through the setup.
+
+### How setups work
+
+- **A setup is text the app reads,** such as `accordion:add?server=…&setup=…`, as a code's setup is. It carries a secret, the welcome link's secret for someone who hasn't set a password, and, with remote access on, the temporary tunnel. Without remote access it works only on the home network, and the People page says so.
+- **The app sends the setup's secret with its sign-in,** so the server knows which setup it finishes even when the app reaches the server directly, at home.
+- **Approving the app as someone else is refused, without canceling the setup.** A computer whose browser is already signed in to the server as another person, such as a shared family computer, gets a message to select **Use another account**. Signing in as someone else through the setup's key, or an app signing in as them with it, cancels it and ends that session.
+- **The temporary key reaches** the sign-in and approval page and its files, the welcome page, and the addresses that sign in, set the first password, confirm a password, and approve and sign in the app. Everything else gets an error that says to finish setting up the app.
+- **When the app has its own key, the proxy ends the connections it carried through the setup's tunnel,** so the browser connects again through the app's own. The server keeps the temporary key a minute longer, so the answer to the app's sign-in gets back.
+- **Making a new setup replaces the one that's waiting,** and for someone new, a new welcome link replaces the one they were sent.
+- **The admin log and the person's activity log** record each setup made and canceled, as a change to the person's account.
 
 ## Open questions
 

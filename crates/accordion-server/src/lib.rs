@@ -5,6 +5,7 @@ mod account;
 mod backups;
 pub mod connections;
 mod device;
+mod device_setups;
 mod directory;
 pub mod health;
 mod home;
@@ -144,6 +145,7 @@ fn routes(state: AppState, site: &Site, mounted: &modules::Mounted) -> Router {
         .merge(log::account_routes())
         .merge(live::routes())
         .merge(remote::routes())
+        .merge(device_setups::routes())
         .merge(directory::routes())
         .merge(welcome::routes())
         .merge(takeout::routes())
@@ -156,6 +158,7 @@ fn routes(state: AppState, site: &Site, mounted: &modules::Mounted) -> Router {
                 .merge(updates::routes())
                 .merge(connections::routes())
                 .merge(remote::admin_routes())
+                .merge(device_setups::admin_routes())
                 .merge(link_sharing::admin_routes())
                 .merge(log::admin_routes())
                 .merge(retention::admin_routes())

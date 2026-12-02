@@ -8,6 +8,12 @@ const PROBLEM = "Accordion ran into a problem. Try again in a moment.";
 // server's logs.
 const token = decodeURIComponent(location.hash.slice(1));
 
+// Where to go once the password is set: only the page that approves one of
+// Accordion's apps, which a setup for this computer opens this page with
+// (decision 25), so a link can't send anyone elsewhere.
+const next = new URLSearchParams(location.search).get("next");
+const goOn = next && next.startsWith("/oauth/authorize?") ? next : null;
+
 function showError(message) {
   $("error").textContent = message;
   $("error").hidden = !message;
@@ -73,6 +79,10 @@ $("choose").addEventListener("submit", async (event) => {
     $("repeat-password").value = "";
     // The link is used up, so keep it out of the browser's history.
     history.replaceState(null, "", location.pathname);
+    if (goOn) {
+      location.replace(goOn);
+      return;
+    }
     $("choose").hidden = true;
     $("title").textContent = "You're all set";
     $("done").hidden = false;

@@ -19,9 +19,10 @@
 use std::net::IpAddr;
 
 use accordion_core::events::{Actor, Via};
-use accordion_core::identity::{AppRequest, Session, is_challenge};
+use accordion_core::identity::{AppRequest, Session, SetupUse, is_challenge};
 use accordion_module::{ApiError, Authenticated};
 use accordion_types::{SessionId, UserId};
+use axum::Extension;
 use axum::extract::{Query, State};
 use axum::http::header::{CACHE_CONTROL, PRAGMA};
 use axum::http::{StatusCode, Uri};
@@ -33,7 +34,7 @@ use serde::{Deserialize, Serialize};
 use crate::AppState;
 use crate::account::app_tunnel;
 use crate::network::Connection;
-use crate::remote::AppTunnelView;
+use crate::remote::{AppTunnelView, SetupConnection};
 
 /// Accordion's apps, as OAuth clients.
 const CLIENTS: &[&str] = &[
@@ -217,6 +218,10 @@ struct TokenRequest {
     /// new session (decision 23).
     #[serde(default)]
     tunnel_key: Option<String>,
+    /// The secret of a setup an admin made for this computer (decision
+    /// 25), which this sign-in finishes.
+    #[serde(default)]
+    setup: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -284,6 +289,7 @@ impl IntoResponse for TokenError {
 async fn token(
     State(state): State<AppState>,
     connection: Connection,
+    through_setup: Option<Extension<SetupConnection>>,
     Form(request): Form<TokenRequest>,
 ) -> Result<Response, TokenError> {
     if request.grant_type != "authorization_code" {
@@ -311,13 +317,45 @@ async fn token(
                           the app again.",
         }));
     };
+    // A setup signs in only the person it's for, whether the app came
+    // through its temporary key or reached the server directly.
+    let mut used = match &request.setup {
+        Some(secret) => state
+            .identity
+            .use_device_setup(secret, &session)
+            .await
+            .map_err(ApiError::from)?,
+        None => SetupUse::NotValid,
+    };
+    if used == SetupUse::NotValid
+        && let Some(Extension(setup)) = through_setup
+    {
+        used = state
+            .identity
+            .use_device_setup_by_id(setup.id, &session)
+            .await
+            .map_err(ApiError::from)?;
+    }
+    if used == SetupUse::SomeoneElse {
+        tracing::warn!(user = %session.user_id, "canceled a setup that someone else signed in with");
+        return Err(TokenError::OAuth(OAuthError {
+            error: "invalid_grant",
+            description: "This computer's setup was for someone else, so Accordion canceled it. \
+                          Ask your admin for a new one.",
+        }));
+    }
     let user = state
         .identity
         .user(session.user_id)
         .await
         .map_err(ApiError::from)?
         .ok_or_else(ApiError::not_found)?;
-    tracing::info!(user = %user.id, session = %session.id, "signed in an app through the browser");
+    tracing::info!(
+        user = %user.id,
+        session = %session.id,
+        setup = used == SetupUse::Used,
+        "signed in an app through the browser"
+    );
     let (tunnel, tunnel_problem) = registered_tunnel(&state, &session, request.tunnel_key).await;
     Ok((
         [(CACHE_CONTROL, "no-store"), (PRAGMA, "no-cache")],

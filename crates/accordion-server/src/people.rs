@@ -29,6 +29,7 @@ use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 
 use crate::AppState;
+use crate::device_setups::SetupView;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -80,7 +81,11 @@ fn refusal(me: &User, target: &User) -> Option<&'static str> {
 }
 
 /// The account with `id`, if `me` may manage it.
-async fn manageable(state: &AppState, me: &SignedIn, id: UserId) -> Result<User, ApiError> {
+pub(crate) async fn manageable(
+    state: &AppState,
+    me: &SignedIn,
+    id: UserId,
+) -> Result<User, ApiError> {
     check_admin(me)?;
     check_recent(me)?;
     let target = state
@@ -133,6 +138,9 @@ struct PersonView {
     /// How much space their files take, and their limit. `None` if storage
     /// couldn't say.
     storage: Option<StorageView>,
+    /// The setup waiting for their computer, if an admin made one
+    /// (decision 25).
+    device_setup: Option<SetupView>,
 }
 
 #[derive(Serialize)]
@@ -160,7 +168,12 @@ impl From<&PasswordLink> for LinkView {
     }
 }
 
-fn person(member: Member, me: &User, storage: Option<StorageView>) -> PersonView {
+fn person(
+    member: Member,
+    me: &User,
+    storage: Option<StorageView>,
+    device_setup: Option<SetupView>,
+) -> PersonView {
     let state = if member.turned_off {
         "turned_off"
     } else if member.has_password {
@@ -178,6 +191,7 @@ fn person(member: Member, me: &User, storage: Option<StorageView>) -> PersonView
         state,
         password_link: member.password_link.as_ref().map(Into::into),
         storage,
+        device_setup,
     }
 }
 
@@ -188,6 +202,7 @@ async fn list(
 ) -> Result<Json<PeopleView>, ApiError> {
     check_admin(&me)?;
     let members = state.identity.members().await?;
+    let mut setups = state.identity.device_setups(None).await?;
     let mut people = Vec::with_capacity(members.len());
     for member in members {
         // The page still lists someone whose usage can't be read, without it.
@@ -199,7 +214,14 @@ async fn list(
             used: usage.used,
             limit: usage.quota,
         });
-        people.push(person(member, &me.user, storage));
+        let setup = match setups
+            .iter()
+            .position(|setup| setup.user_id == member.user.id)
+        {
+            Some(at) => Some(SetupView::new(&state.identity, setups.swap_remove(at)).await?),
+            None => None,
+        };
+        people.push(person(member, &me.user, storage, setup));
     }
     Ok(Json(PeopleView {
         people,

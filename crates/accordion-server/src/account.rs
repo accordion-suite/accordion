@@ -285,7 +285,7 @@ async fn make_app_code(
 
 /// The address the app should use for the server: the one the browser
 /// asking for the code used.
-fn origin_of(headers: &HeaderMap) -> String {
+pub(crate) fn origin_of(headers: &HeaderMap) -> String {
     if let Some(origin) = headers.get(ORIGIN).and_then(|value| value.to_str().ok())
         && origin != "null"
     {

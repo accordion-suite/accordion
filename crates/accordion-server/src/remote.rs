@@ -9,7 +9,10 @@
 //!
 //! Accordion's own apps register their own tunnel key for their session
 //! (decision 23), and a code that adds an app away from home carries a
-//! temporary key, which reaches only the address that redeems codes.
+//! temporary key, which reaches only the address that redeems codes. A
+//! setup an admin makes for someone else's computer carries one too, which
+//! reaches only signing in, the welcome page, and approving an app
+//! (decision 25).
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
@@ -36,7 +39,7 @@ use accordion_gateway::tunnel::{
 };
 use accordion_module::auth::actor;
 use accordion_module::{ApiError, Authenticated};
-use accordion_types::{RemoteDeviceId, Role};
+use accordion_types::{DeviceSetupId, RemoteDeviceId, Role, UserId};
 use axum::extract::{Path, Request, State};
 use axum::http::{Method, StatusCode};
 use axum::middleware::Next;
@@ -108,6 +111,9 @@ pub struct RemoteAccess {
     /// The tunnel addresses of devices and apps, as opposed to codes'
     /// temporary keys. Anything else on the tunnel may only redeem a code.
     trusted: Arc<watch::Sender<HashSet<Ipv4Addr>>>,
+    /// The tunnel addresses of setups' temporary keys, with the setup and
+    /// whose it is.
+    setups: Arc<watch::Sender<HashMap<Ipv4Addr, (DeviceSetupId, UserId)>>>,
 }
 
 /// What runs once the server serves its routes.
@@ -212,6 +218,7 @@ impl RemoteAccess {
             saved: Arc::new(watch::channel(saved).0),
             running: Arc::default(),
             trusted: Arc::new(watch::channel(HashSet::new()).0),
+            setups: Arc::new(watch::channel(HashMap::new()).0),
         })
     }
 
@@ -477,19 +484,46 @@ impl RemoteAccess {
         })
     }
 
-    /// Whether `address` is on the tunnel without being a device or an
-    /// app, so it's a code's temporary key.
-    fn temporary(&self, address: IpAddr) -> bool {
+    /// What reaches the server from `address`: a device or an app, a
+    /// code's temporary key, or a setup's.
+    fn reached_by(&self, address: IpAddr) -> Reacher {
         let IpAddr::V4(address) = address.to_canonical() else {
-            return false;
+            return Reacher::Trusted;
         };
         let Some(network) = self.saved.borrow().as_ref().map(|saved| saved.network) else {
-            return false;
+            return Reacher::Trusted;
         };
-        Network::containing(address) == Some(network)
-            && address != network.server()
-            && !self.trusted.borrow().contains(&address)
+        if Network::containing(address) != Some(network)
+            || address == network.server()
+            || self.trusted.borrow().contains(&address)
+        {
+            return Reacher::Trusted;
+        }
+        match self.setups.borrow().get(&address) {
+            Some(&(id, user)) => Reacher::Setup(SetupConnection { id, user }),
+            None => Reacher::Code,
+        }
     }
+}
+
+/// What reaches the server through a connection.
+enum Reacher {
+    /// Anything off the tunnel, or a device or app on it.
+    Trusted,
+    /// A code's temporary key.
+    Code,
+    /// A setup's temporary key.
+    Setup(SetupConnection),
+}
+
+/// A connection through the temporary key of a setup an admin made for
+/// someone else's computer (decision 25). Requests through one carry it as
+/// an extension.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SetupConnection {
+    pub id: DeviceSetupId,
+    /// Whose setup it is, the only person who may sign in through it.
+    pub user: UserId,
 }
 
 /// How an app reaches the server through the tunnel.
@@ -517,9 +551,17 @@ impl Reachable {
     /// or from the text copied into them.
     pub fn code_setup(&self, origin: &str, code: &str, key: &Key, host: u8) -> String {
         format!(
-            "accordion:add?server={origin}&code={code}&key={key}&peer={peer}&endpoint={endpoint}\
-             &address={address}&gateway={gateway}",
+            "accordion:add?server={origin}&code={code}{tunnel}",
             origin = encode(origin),
+            tunnel = self.tunnel_fields(key, host),
+        )
+    }
+
+    /// The fields of a setup that bring up a temporary tunnel with `key`
+    /// at `host`, each starting with `&`.
+    pub fn tunnel_fields(&self, key: &Key, host: u8) -> String {
+        format!(
+            "&key={key}&peer={peer}&endpoint={endpoint}&address={address}&gateway={gateway}",
             key = encode(&key.to_base64()),
             peer = encode(&self.server.to_base64()),
             endpoint = encode(&self.endpoint()),
@@ -530,7 +572,7 @@ impl Reachable {
 }
 
 /// Percent-encodes what isn't a letter, digit, or one of `-._~:/`.
-fn encode(text: &str) -> String {
+pub(crate) fn encode(text: &str) -> String {
     let mut out = String::new();
     for byte in text.bytes() {
         if byte.is_ascii_alphanumeric() || b"-._~:/".contains(&byte) {
@@ -556,25 +598,140 @@ pub(crate) struct AppTunnelView {
 }
 
 /// Middleware that lets a code's temporary key reach only the address that
-/// redeems codes. Outside every other check, so nothing else sees it.
+/// redeems codes, and a setup's reach only signing in, the welcome page, and
+/// approving an app. Outside every other check, so nothing else sees them.
 pub async fn limit_temporary_keys(
     State(remote): State<Option<RemoteAccess>>,
-    request: Request,
+    mut request: Request,
     next: Next,
 ) -> Response {
-    let temporary = remote.as_ref().is_some_and(|remote| {
-        crate::network::peer(request.extensions())
-            .is_some_and(|peer| remote.temporary(peer.remote.ip()))
-    });
-    if temporary && !(request.method() == Method::POST && request.uri().path() == REDEEM_PATH) {
-        return ApiError::new(
-            StatusCode::FORBIDDEN,
-            "This connection can only add an Accordion app. Finish adding the app, then try \
-             again.",
-        )
-        .into_response();
+    let reacher = match (&remote, crate::network::peer(request.extensions())) {
+        (Some(remote), Some(peer)) => remote.reached_by(peer.remote.ip()),
+        _ => Reacher::Trusted,
+    };
+    match reacher {
+        Reacher::Trusted => next.run(request).await,
+        Reacher::Code => {
+            if request.method() == Method::POST && request.uri().path() == REDEEM_PATH {
+                next.run(request).await
+            } else {
+                ApiError::new(
+                    StatusCode::FORBIDDEN,
+                    "This connection can only add an Accordion app. Finish adding the app, then \
+                     try again.",
+                )
+                .into_response()
+            }
+        }
+        Reacher::Setup(setup) => {
+            if !setup_reaches(request.method(), request.uri().path()) {
+                return ApiError::new(
+                    StatusCode::FORBIDDEN,
+                    "Until this computer's Accordion app is set up, your browser can only sign in \
+                     and approve the app. Finish setting up the app, then try again.",
+                )
+                .into_response();
+            }
+            let Some(remote) = remote else {
+                return next.run(request).await;
+            };
+            let identity = remote.identity.clone();
+            // Approving the app as someone else, such as whoever this
+            // browser was signed in as before, would only cancel the setup,
+            // so it's refused first, without canceling.
+            if request.method() == Method::POST && request.uri().path() == APPROVE_PATH {
+                let signed_in_as = match accordion_module::auth::token_from(request.headers()) {
+                    Some(token) => identity.check_session(token).await.ok().flatten(),
+                    None => None,
+                };
+                if signed_in_as.is_some_and(|signed_in| signed_in.user.id != setup.user) {
+                    return ApiError::new(
+                        StatusCode::FORBIDDEN,
+                        "This computer's setup is for someone else. Select Use another account, \
+                         and sign in as the person it's for.",
+                    )
+                    .into_response();
+                }
+            }
+            request.extensions_mut().insert(setup);
+            let response = next.run(request).await;
+            // Signing in as someone else through the setup cancels it, and
+            // ends the session it made.
+            let Some(token) = new_session_token(&response) else {
+                return response;
+            };
+            let Ok(Some(signed_in)) = identity.check_session(&token).await else {
+                return response;
+            };
+            if signed_in.user.id == setup.user {
+                return response;
+            }
+            if let Err(err) = identity
+                .refuse_device_setup(setup.id, Some((signed_in.user.id, signed_in.session.id)))
+                .await
+            {
+                tracing::error!(%err, "couldn't cancel a setup someone else signed in through");
+            }
+            tracing::warn!(
+                setup = %setup.id,
+                user = %signed_in.user.id,
+                "canceled a setup that someone else signed in through"
+            );
+            let mut refused = ApiError::new(
+                StatusCode::FORBIDDEN,
+                "This computer's setup was for someone else, so Accordion canceled it. Ask your \
+                 admin for a new one.",
+            )
+            .into_response();
+            refused.headers_mut().insert(
+                axum::http::header::SET_COOKIE,
+                accordion_module::auth::removal_cookie(),
+            );
+            refused
+        }
     }
-    next.run(request).await
+}
+
+/// The address that approves an app (decision 3).
+const APPROVE_PATH: &str = "/api/oauth/approve";
+
+/// Whether a setup's temporary key may reach `path`: the pages and
+/// addresses that sign in, set a first password, and approve an app.
+fn setup_reaches(method: &Method, path: &str) -> bool {
+    let page = method == Method::GET || method == Method::HEAD;
+    match path {
+        // The web app's sign-in and approval page, its files, and the
+        // welcome page.
+        "/oauth/authorize"
+        | "/oauth/done"
+        | "/manifest.webmanifest"
+        | "/welcome"
+        | "/welcome.js"
+        | "/setup.css"
+        | "/favicon.svg" => page,
+        _ if path.starts_with("/app/") => page,
+        "/api/session" => page || method == Method::POST || method == Method::DELETE,
+        "/api/session/confirm" | "/api/welcome" | "/api/welcome/check" | "/api/oauth/token" => {
+            method == Method::POST
+        }
+        APPROVE_PATH => method == Method::POST,
+        "/api/oauth/check" => page,
+        _ => false,
+    }
+}
+
+/// The session token a response signs the browser in with, if any.
+fn new_session_token(response: &Response) -> Option<String> {
+    let prefix = format!("{}=", accordion_module::auth::COOKIE_NAME);
+    response
+        .headers()
+        .get_all(axum::http::header::SET_COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .find_map(|value| {
+            let token = value.strip_prefix(&prefix)?.split(';').next()?;
+            (!token.is_empty()).then(|| token.to_owned())
+        })
 }
 
 /// How remote access is doing, as of now.
@@ -685,9 +842,21 @@ impl Drive {
                                     .collect()
                             })
                             .unwrap_or_default();
+                        let setups: HashMap<Ipv4Addr, (DeviceSetupId, UserId)> = network
+                            .map(|network| {
+                                list.iter()
+                                    .filter_map(|peer| Some((network.host(peer.host), peer.setup?)))
+                                    .collect()
+                            })
+                            .unwrap_or_default();
                         self.access.trusted.send_if_modified(|current| {
                             let changed = *current != trusted;
                             *current = trusted;
+                            changed
+                        });
+                        self.access.setups.send_if_modified(|current| {
+                            let changed = *current != setups;
+                            *current = setups;
                             changed
                         });
                         self.peers.send_if_modified(|peers| {

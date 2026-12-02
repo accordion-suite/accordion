@@ -481,3 +481,414 @@ async fn a_browser_away_from_home_reaches_the_server_through_the_apps_proxy() {
     assert_eq!(client.via(), Some(Via::Tunnel));
     assert_eq!(proxy.carried(), 1);
 }
+
+impl Server {
+    /// Sends JSON as the admin's browser at home.
+    async fn send_json(&self, method: &str, path: &str, body: Value) -> (StatusCode, Value) {
+        let request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::HOST, self.name)
+            .header(header::AUTHORIZATION, format!("Bearer {}", self.browser))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let response = self.app.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    /// Adds a person who hasn't set a password yet, and returns their ID.
+    async fn add_person(&self, username: &str) -> String {
+        let (status, added) = self
+            .send_json(
+                "POST",
+                "/api/people",
+                serde_json::json!({ "username": username, "display_name": username, "role": "user" }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{added}");
+        let (_, people) = self.send("GET", "/api/people").await;
+        people["people"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|person| person["username"] == username)
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    }
+
+    /// The setup waiting for a person, as the People page shows it.
+    async fn waiting_setup(&self, id: &str) -> Value {
+        let (_, people) = self.send("GET", "/api/people").await;
+        people["people"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|person| person["id"] == id)
+            .unwrap()["device_setup"]
+            .clone()
+    }
+}
+
+/// A browser's answer: its status, its `Set-Cookie` session token if any,
+/// and its body.
+struct Answer {
+    status: u16,
+    session: Option<String>,
+    body: Value,
+}
+
+/// Sends one request from a browser through the app's proxy, over its own
+/// TLS session to the server.
+async fn browse(
+    proxy: &accordion_sync::proxy::Proxy,
+    server: &Server,
+    method: &str,
+    path: &str,
+    cookie: Option<&str>,
+    body: Option<Value>,
+) -> Answer {
+    use rustls::pki_types::ServerName;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", proxy.port()))
+        .await
+        .unwrap();
+    stream
+        .write_all(
+            format!(
+                "CONNECT {name}:443 HTTP/1.1\r\nHost: {name}:443\r\n\r\n",
+                name = server.name
+            )
+            .as_bytes(),
+        )
+        .await
+        .unwrap();
+    let mut head = Vec::new();
+    while !head.ends_with(b"\r\n\r\n") {
+        head.push(stream.read_u8().await.unwrap());
+    }
+    assert!(
+        head.starts_with(b"HTTP/1.1 200"),
+        "{}",
+        String::from_utf8_lossy(&head)
+    );
+    let mut roots = rustls::RootCertStore::empty();
+    roots.add(server.cert.clone()).unwrap();
+    let tls = rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(
+        rustls::crypto::ring::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .unwrap()
+    .with_root_certificates(roots)
+    .with_no_client_auth();
+    let mut tls = tokio_rustls::TlsConnector::from(std::sync::Arc::new(tls))
+        .connect(ServerName::try_from(server.name).unwrap(), stream)
+        .await
+        .unwrap();
+    let body = body.map(|body| body.to_string()).unwrap_or_default();
+    let mut request = format!(
+        "{method} {path} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\nContent-Length: {}\r\n",
+        server.name,
+        body.len()
+    );
+    if !body.is_empty() {
+        request.push_str("Content-Type: application/json\r\n");
+    }
+    if let Some(cookie) = cookie {
+        request.push_str(&format!("Cookie: __Host-accordion-session={cookie}\r\n"));
+    }
+    request.push_str("\r\n");
+    request.push_str(&body);
+    tls.write_all(request.as_bytes()).await.unwrap();
+    let mut reply = Vec::new();
+    let _ = tls.read_to_end(&mut reply).await;
+    let reply = String::from_utf8_lossy(&reply).into_owned();
+    let (head, rest) = reply.split_once("\r\n\r\n").unwrap();
+    let status = head[9..12].parse().unwrap();
+    let session = head.lines().find_map(|line| {
+        let value = line.strip_prefix("set-cookie: __Host-accordion-session=")?;
+        let token = value.split(';').next()?;
+        (!token.is_empty()).then(|| token.to_owned())
+    });
+    // The body may come in chunks.
+    let json = rest
+        .find(['{', '['])
+        .and_then(|start| {
+            let end = rest.rfind(['}', ']'])?;
+            serde_json::from_str(&rest[start..=end]).ok()
+        })
+        .unwrap_or(Value::Null);
+    Answer {
+        status,
+        session,
+        body: json,
+    }
+}
+
+/// Undoes percent-encoding.
+fn decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            out.push(u8::from_str_radix(&text[i + 1..i + 3], 16).unwrap());
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).unwrap()
+}
+
+/// A query's fields, decoded.
+fn query_fields(query: &str) -> std::collections::HashMap<String, String> {
+    query
+        .split('&')
+        .filter_map(|pair| pair.split_once('='))
+        .map(|(name, value)| (name.to_owned(), decode(value)))
+        .collect()
+}
+
+/// An admin sets up a computer for someone new, who lives elsewhere
+/// (decision 25). The person pastes the setup into the app, which opens
+/// their browser at the welcome page through its proxy and the setup's
+/// temporary tunnel. They choose a password, approve the app, and from
+/// then on the app and the browser use the app's own tunnel.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_setup_made_for_someone_new_signs_them_in_from_another_home() {
+    use accordion_sync::add::BrowserSetup;
+    use accordion_sync::oauth::{DESKTOP_CLIENT_ID, Pending};
+    use accordion_sync::proxy::Proxy;
+
+    let home = start("home.test", "alex", Serve::TunnelOnly).await;
+    let sam = home.add_person("sam").await;
+    let (status, made) = home
+        .send("POST", &format!("/api/people/{sam}/device-setup"))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    assert_eq!(made["away"], true);
+    assert_eq!(made["welcome"], true);
+    assert_eq!(home.waiting_setup(&sam).await["id"], made["id"]);
+
+    // On Sam's computer, at another home.
+    let setup = BrowserSetup::parse(made["text"].as_str().unwrap()).unwrap();
+    assert!(setup.tunnel.is_some());
+    let pending = Pending::for_setup(DESKTOP_CLIENT_ID, &setup, "Sam's laptop", home.reach())
+        .await
+        .unwrap();
+    let proxy = Proxy::start().unwrap();
+    proxy.serve("setup", pending.client().clone());
+    let (path, welcome) = pending
+        .url
+        .strip_prefix("https://home.test")
+        .unwrap()
+        .split_once('#')
+        .unwrap();
+    let welcome = decode(welcome);
+    let authorize = decode(path.strip_prefix("/welcome?next=").unwrap());
+    let request = query_fields(authorize.strip_prefix("/oauth/authorize?").unwrap());
+    let finishing = tokio::spawn(pending.finish());
+
+    // The setup's key reaches only the pages that sign in.
+    let refused = browse(&proxy, &home, "GET", "/api/people", None, None).await;
+    assert_eq!(refused.status, 403, "{}", refused.body);
+    assert!(
+        refused.body["error"]
+            .as_str()
+            .unwrap()
+            .contains("approve the app")
+    );
+    let page = browse(
+        &proxy,
+        &home,
+        "POST",
+        "/api/welcome/check",
+        None,
+        Some(serde_json::json!({ "token": welcome })),
+    )
+    .await;
+    assert_eq!(page.status, 200, "{}", page.body);
+    assert_eq!(page.body["username"], "sam");
+
+    // Sam chooses a password, which signs the browser in, then approves
+    // the app.
+    let chosen = browse(
+        &proxy,
+        &home,
+        "POST",
+        "/api/welcome",
+        None,
+        Some(serde_json::json!({ "token": welcome, "password": "sams own password" })),
+    )
+    .await;
+    assert_eq!(chosen.status, 200, "{}", chosen.body);
+    let cookie = chosen.session.expect("the browser is signed in");
+    let approved = browse(
+        &proxy,
+        &home,
+        "POST",
+        "/api/oauth/approve",
+        Some(&cookie),
+        Some(serde_json::json!({
+            "response_type": request["response_type"],
+            "client_id": request["client_id"],
+            "redirect_uri": request["redirect_uri"],
+            "code_challenge": request["code_challenge"],
+            "code_challenge_method": request["code_challenge_method"],
+            "state": request["state"],
+            "device_name": request["device_name"],
+        })),
+    )
+    .await;
+    assert_eq!(approved.status, 200, "{}", approved.body);
+    // Still signed in only for signing in: the rest waits for the app.
+    let drive = browse(
+        &proxy,
+        &home,
+        "GET",
+        "/api/account/device-setups",
+        Some(&cookie),
+        None,
+    )
+    .await;
+    assert_eq!(drive.status, 403);
+
+    // The browser goes back to the app, on this computer.
+    let redirect = approved.body["redirect"].as_str().unwrap().to_owned();
+    let back = tokio::spawn(async move {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let rest = redirect.strip_prefix("http://").unwrap();
+        let (authority, path) = rest.split_at(rest.find('/').unwrap());
+        let mut stream = tokio::net::TcpStream::connect(authority).await.unwrap();
+        stream
+            .write_all(format!("GET {path} HTTP/1.1\r\nHost: {authority}\r\n\r\n").as_bytes())
+            .await
+            .unwrap();
+        let mut reply = Vec::new();
+        let _ = stream.read_to_end(&mut reply).await;
+        String::from_utf8_lossy(&reply).into_owned()
+    });
+    let added = finishing.await.unwrap().unwrap();
+    assert!(back.await.unwrap().contains("/oauth/done"));
+    assert_eq!(added.signed_in.username, "sam");
+    assert!(
+        home.waiting_setup(&sam).await.is_null(),
+        "the setup is used up"
+    );
+
+    // The app's own tunnel now carries its syncing and the browser.
+    let client = Client::with_reach(
+        &added.server,
+        Some(added.signed_in.token.clone()),
+        Reach {
+            tunnel: added.tunnel,
+            ..home.reach()
+        },
+    )
+    .unwrap();
+    assert_eq!(client.me().await.unwrap().username, "sam");
+    proxy.forget("setup");
+    proxy.serve("home", client.clone());
+    let mine = browse(
+        &proxy,
+        &home,
+        "GET",
+        "/api/account/device-setups",
+        Some(&cookie),
+        None,
+    )
+    .await;
+    assert_eq!(mine.status, 200, "{}", mine.body);
+    assert_eq!(mine.body, serde_json::json!([]));
+    assert_eq!(client.via(), Some(Via::Tunnel));
+}
+
+/// Signing in as anyone but the person a setup is for, through its
+/// temporary key, cancels the setup (decision 25), so an admin who made it
+/// can't use it to set up a computer as themselves, and nobody else can
+/// use a setup they intercepted.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn signing_in_as_someone_else_through_a_setup_cancels_it() {
+    use accordion_sync::add::BrowserSetup;
+    use accordion_sync::oauth::{DESKTOP_CLIENT_ID, Pending};
+    use accordion_sync::proxy::Proxy;
+
+    let home = start("home.test", "alex", Serve::TunnelOnly).await;
+    let sam = home.add_person("sam").await;
+    let (status, made) = home
+        .send("POST", &format!("/api/people/{sam}/device-setup"))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    let setup = BrowserSetup::parse(made["text"].as_str().unwrap()).unwrap();
+    let pending = Pending::for_setup(DESKTOP_CLIENT_ID, &setup, "Laptop", home.reach())
+        .await
+        .unwrap();
+    let proxy = Proxy::start().unwrap();
+    proxy.serve("setup", pending.client().clone());
+
+    // Approving the app as whoever this browser was signed in as is
+    // refused, without canceling the setup.
+    let approve = browse(
+        &proxy,
+        &home,
+        "POST",
+        "/api/oauth/approve",
+        Some(&home.browser),
+        Some(serde_json::json!({})),
+    )
+    .await;
+    assert_eq!(approve.status, 403, "{}", approve.body);
+    assert!(
+        approve.body["error"]
+            .as_str()
+            .unwrap()
+            .contains("someone else")
+    );
+    assert!(!home.waiting_setup(&sam).await.is_null());
+
+    let signed_in = browse(
+        &proxy,
+        &home,
+        "POST",
+        "/api/session",
+        None,
+        Some(serde_json::json!({ "username": "alex", "password": "correct horse" })),
+    )
+    .await;
+    assert_eq!(signed_in.status, 403, "{}", signed_in.body);
+    assert!(
+        signed_in.body["error"]
+            .as_str()
+            .unwrap()
+            .contains("canceled")
+    );
+    assert!(signed_in.session.is_none());
+    assert!(
+        home.waiting_setup(&sam).await.is_null(),
+        "the setup is canceled"
+    );
+    // Its key no longer reaches the server.
+    let mut cut_off = false;
+    for _ in 0..50 {
+        let pending_client = pending.client().clone();
+        if tokio::time::timeout(Duration::from_secs(2), pending_client.open_stream())
+            .await
+            .map_or(true, |opened| opened.is_err())
+        {
+            cut_off = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    assert!(cut_off, "the setup's key still reaches the server");
+}
