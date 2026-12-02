@@ -121,10 +121,12 @@ From then on, their files are in File Explorer and the server's name works in th
 - **The app sets the script for the signed-in Windows user only,** in the per-user Internet Settings, so it needs no admin rights. It removes the setting when its last account is removed, and when it's uninstalled.
 - **If the computer already has a proxy or a setup script, the app leaves it alone.** It says that this computer's browser needs the WireGuard app away from home, and why. Merging with a work proxy's own script is left for later.
 - **Before its own key is registered, the proxy uses the setup's temporary key,** so the browser reaches only the sign-in, welcome, and approval pages.
-- **The tray menu gets Open Accordion,** which opens the server in the default browser.
+- **The tray menu gets Open Accordion,** which opens the server in the default browser. With more than one account, each has its own, such as **Open Accordion (Home)**. The item that showed the app's window becomes **Show sync status**.
 - **The script sends the server's names to `PROXY 127.0.0.1:<port>; DIRECT`,** so a browser left open after the app quits still reaches the server directly at home. Away from home, a direct connection fails, as it would without the app; HTTPS stops anything else at that address from passing as the server.
 - **The script and proxy run apart from syncing,** so a stuck sync can't leave them taking connections without answering. Firefox waits on such a script without end.
 - **The app removes the setting whenever it quits normally,** as well as when its last account is removed and when it's uninstalled.
+- **The script's address ends in a version, such as `?v=6feb7e9c`, that changes with the servers it lists.** Browsers read the script again when the setting changes, not when the script does, so a new account reaches a browser that's already open. Measured December 2, 2026, with a page fetching a newly added server every second: Edge used the proxy 2.3 seconds after the change, Chrome 0.8 seconds, and Firefox 0.5 seconds.
+- **The proxy's connections share each account's route and tunnel,** so the computer never runs two tunnels with one key. Each goes the way that last passed the TLS check for the server's name, checked again when that was more than 30 seconds ago, so a browser at another home isn't sent to a device at the server's home address.
 
 ### When the app isn't running
 
@@ -151,8 +153,12 @@ So the app doesn't need a helper that keeps running, and adding `DIRECT` keeps t
 - **macOS** gets the same proxy through its system proxy settings when its app is built. Linux desktops vary too much, so the Linux client leaves the browser to the WireGuard app.
 - **The phone app** carries its own tunnel and shows the web app in its tabs, as the spec's app shapes describe, so this decision doesn't change phones.
 
+## Build order
+
+1. **The proxy** (built December 2, 2026): `accordion-sync`'s `proxy` module; in the desktop app, the setting, removed when the app quits, when its last account goes, and by the uninstaller, and **Open Accordion**. Tested with Edge, Chrome, and Firefox on Windows 11, and through a real tunnel in the suite's `app_tunnel` test.
+2. **Setups for someone else:** identity, the temporary-key check, **Set up a computer** on the People page, pending setups in **Apps and devices**, and pasting a setup in the app.
+
 ## Open questions
 
-- **Browsers cache the setup script.** Check how quickly a new server account reaches an open browser, and whether the app has to tell Windows the setting changed. Edge read the script again about 30 seconds after it stopped loading; Chrome hadn't within 40 seconds (see [When the app isn't running](#when-the-app-isnt-running)).
 - **The Network page and Remote access page** should say when remote access can't work, such as behind carrier-grade NAT, before an admin sends anyone a setup.
 - **Whether the mapped network drive (WebDAV) follows the setup script** on Windows. It isn't needed with the app's own files in File Explorer, but some households may still use it.

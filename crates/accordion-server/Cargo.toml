@@ -49,5 +49,8 @@ accordion-sync = { git = "https://github.com/accordion-suite/accordion-core", ve
 rcgen = { version = "0.14.10", default-features = false, features = ["crypto", "pem", "ring"] }
 ring = "0.17.14"
 tempfile = "3.27.0"
+# A browser's TLS session through the app's proxy (decision 25). The same
+# version and features as accordion-sync's.
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring"] }
 # Makes Takeout archives for the import tests (decision 34).
 zip = { version = "9.2.1", default-features = false }

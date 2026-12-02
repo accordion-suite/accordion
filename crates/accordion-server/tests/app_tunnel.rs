@@ -404,3 +404,80 @@ async fn the_app_goes_direct_at_home_and_through_the_tunnel_away() {
     .unwrap();
     assert_eq!(again.me().await.unwrap().username, "alex");
 }
+
+/// A browser on a computer away from home, reaching the server through the
+/// app's proxy and the account's tunnel (decision 25). The server's name
+/// doesn't resolve, as at someone else's home, so only the tunnel reaches
+/// it. The browser's TLS session runs to the server, checked against its
+/// certificate, so the proxy carries only encrypted bytes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_browser_away_from_home_reaches_the_server_through_the_apps_proxy() {
+    use accordion_sync::proxy::Proxy;
+    use rustls::pki_types::ServerName;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let home = start("home.test", "alex", Serve::TunnelOnly).await;
+    let added = add(&home.code().await, None, "Sam's laptop", home.reach())
+        .await
+        .unwrap();
+    // The account's client, as the app syncs with, and the proxy sharing
+    // its route and tunnel.
+    let client = Client::with_reach(
+        &added.server,
+        Some(added.signed_in.token.clone()),
+        Reach {
+            tunnel: added.tunnel,
+            ..home.reach()
+        },
+    )
+    .unwrap();
+    assert_eq!(client.me().await.unwrap().username, "alex");
+    let proxy = Proxy::start().unwrap();
+    proxy.serve("home", client.clone());
+    assert!(proxy.script().contains("\"home.test\""));
+
+    let mut browser = tokio::net::TcpStream::connect(("127.0.0.1", proxy.port()))
+        .await
+        .unwrap();
+    browser
+        .write_all(b"CONNECT home.test:443 HTTP/1.1\r\nHost: home.test:443\r\n\r\n")
+        .await
+        .unwrap();
+    let mut head = Vec::new();
+    while !head.ends_with(b"\r\n\r\n") {
+        head.push(browser.read_u8().await.unwrap());
+    }
+    assert!(
+        head.starts_with(b"HTTP/1.1 200"),
+        "{}",
+        String::from_utf8_lossy(&head)
+    );
+
+    let mut roots = rustls::RootCertStore::empty();
+    roots.add(home.cert.clone()).unwrap();
+    let tls = rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(
+        rustls::crypto::ring::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .unwrap()
+    .with_root_certificates(roots)
+    .with_no_client_auth();
+    let mut browser = tokio_rustls::TlsConnector::from(std::sync::Arc::new(tls))
+        .connect(ServerName::try_from("home.test").unwrap(), browser)
+        .await
+        .unwrap();
+    // The person's own browser session, as after signing in there.
+    let request = format!(
+        "GET /api/session HTTP/1.1\r\nHost: home.test\r\nAuthorization: Bearer {}\r\n\
+         Connection: close\r\n\r\n",
+        home.browser
+    );
+    browser.write_all(request.as_bytes()).await.unwrap();
+    let mut reply = Vec::new();
+    let _ = browser.read_to_end(&mut reply).await;
+    let reply = String::from_utf8_lossy(&reply);
+    assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
+    assert!(reply.contains("\"alex\""), "{reply}");
+    assert_eq!(client.via(), Some(Via::Tunnel));
+    assert_eq!(proxy.carried(), 1);
+}
