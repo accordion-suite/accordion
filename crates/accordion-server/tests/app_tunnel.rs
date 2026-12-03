@@ -50,6 +50,9 @@ struct Server {
     cert: CertificateDer<'static>,
     /// Stops serving directly, as if the device left home.
     stop_direct: Option<tokio::sync::oneshot::Sender<()>>,
+    /// The routes and port the direct way serves, to serve it again as if
+    /// the device came home.
+    direct: Option<(Router, u16)>,
 }
 
 /// How a test server serves.
@@ -165,25 +168,15 @@ async fn start(name: &'static str, username: &str, serve: Serve) -> Server {
         )
         .unwrap();
     let mut stop_direct = None;
+    let mut direct = None;
     let tls_config = match serve {
         Serve::TunnelOnly => Some(tls::server_config(certs)),
         Serve::Both(listener) => {
             listener.set_nonblocking(true).unwrap();
+            let port = listener.local_addr().unwrap().port();
             let listener = tokio::net::TcpListener::from_std(listener).unwrap();
-            let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-            stop_direct = Some(stop);
-            let direct = app.clone();
-            tokio::spawn(async move {
-                axum::serve(
-                    listener,
-                    direct.into_make_service_with_connect_info::<Peer>(),
-                )
-                .with_graceful_shutdown(async {
-                    let _ = stopped.await;
-                })
-                .await
-                .unwrap();
-            });
+            stop_direct = Some(serve_direct(listener, app.clone()));
+            direct = Some((app.clone(), port));
             None
         }
     };
@@ -214,7 +207,26 @@ async fn start(name: &'static str, username: &str, serve: Serve) -> Server {
         app_session: app_session.as_str().to_owned(),
         cert: certified.cert.der().clone(),
         stop_direct,
+        direct,
     }
+}
+
+/// Serves `app` as plain HTTP on `listener` until the returned sender
+/// sends.
+fn serve_direct(
+    listener: tokio::net::TcpListener,
+    app: Router,
+) -> tokio::sync::oneshot::Sender<()> {
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    tokio::spawn(async move {
+        axum::serve(listener, app.into_make_service_with_connect_info::<Peer>())
+            .with_graceful_shutdown(async {
+                let _ = stopped.await;
+            })
+            .await
+            .unwrap();
+    });
+    stop
 }
 
 impl Server {
@@ -388,6 +400,27 @@ async fn the_app_goes_direct_at_home_and_through_the_tunnel_away() {
     }
     assert_eq!(reached.as_deref(), Some("alex"));
     assert_eq!(client.via(), Some(Via::Tunnel));
+
+    // Back home, the direct way answers again. A connection the app
+    // already has carries on through the tunnel, but once the app sees the
+    // computer joined another network, the next connection goes direct.
+    let (app, port) = home.direct.clone().unwrap();
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
+        .await
+        .unwrap();
+    home.stop_direct = Some(serve_direct(listener, app));
+    assert_eq!(client.me().await.unwrap().username, "alex");
+    assert_eq!(client.via(), Some(Via::Tunnel));
+    client.network_changed().await;
+    let mut reached = None;
+    for _ in 0..5 {
+        if let Ok(me) = client.me().await {
+            reached = Some(me.username);
+            break;
+        }
+    }
+    assert_eq!(reached.as_deref(), Some("alex"));
+    assert_eq!(client.via(), Some(Via::Direct));
 
     // The app starting again makes a new tunnel with the same key, from a
     // new port, which the server follows.
