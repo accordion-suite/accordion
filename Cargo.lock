@@ -5,7 +5,7 @@ version = 4
 [[package]]
 name = "accordion-core"
 version = "0.1.0"
-source = "git+https://github.com/accordion-suite/accordion-core#b55a745b6ab31181e37a2b6c6103129f21dcee6e"
+source = "git+https://github.com/accordion-suite/accordion-core#0691be63cf2ae7c5abab763d15bfd3c516df0dde"
 dependencies = [
  "accordion-sandbox",
  "accordion-types",
@@ -118,7 +118,7 @@ dependencies = [
 [[package]]
 name = "accordion-module"
 version = "0.1.0"
-source = "git+https://github.com/accordion-suite/accordion-core#b55a745b6ab31181e37a2b6c6103129f21dcee6e"
+source = "git+https://github.com/accordion-suite/accordion-core#0691be63cf2ae7c5abab763d15bfd3c516df0dde"
 dependencies = [
  "accordion-core",
  "accordion-types",
@@ -132,7 +132,7 @@ dependencies = [
 [[package]]
 name = "accordion-notes"
 version = "0.1.0"
-source = "git+https://github.com/accordion-suite/accordion-notes#52a55595378155dc7a479a0ff5bffaa2db906b7b"
+source = "git+https://github.com/accordion-suite/accordion-notes#879844963fa2bbd1248eed3d9732a8c11e0e03aa"
 dependencies = [
  "accordion-core",
  "accordion-module",
@@ -150,7 +150,7 @@ dependencies = [
 [[package]]
 name = "accordion-sandbox"
 version = "0.1.0"
-source = "git+https://github.com/accordion-suite/accordion-core#b55a745b6ab31181e37a2b6c6103129f21dcee6e"
+source = "git+https://github.com/accordion-suite/accordion-core#0691be63cf2ae7c5abab763d15bfd3c516df0dde"
 dependencies = [
  "landlock",
  "libc",
@@ -201,7 +201,7 @@ dependencies = [
 [[package]]
 name = "accordion-sync"
 version = "0.1.0"
-source = "git+https://github.com/accordion-suite/accordion-core#b55a745b6ab31181e37a2b6c6103129f21dcee6e"
+source = "git+https://github.com/accordion-suite/accordion-core#0691be63cf2ae7c5abab763d15bfd3c516df0dde"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -229,7 +229,7 @@ dependencies = [
 [[package]]
 name = "accordion-types"
 version = "0.1.0"
-source = "git+https://github.com/accordion-suite/accordion-core#b55a745b6ab31181e37a2b6c6103129f21dcee6e"
+source = "git+https://github.com/accordion-suite/accordion-core#0691be63cf2ae7c5abab763d15bfd3c516df0dde"
 dependencies = [
  "serde",
  "uuid",
@@ -1581,9 +1581,9 @@ dependencies = [
 
 [[package]]
 name = "hyper"
-version = "1.12.0"
+version = "1.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2c3e324da4c95177d6291d4c8730197c0d1822f8a9766814a4a44fa5ab797c9c"
+checksum = "229c6ff5584df4c6becbfe00567128bac768c8cd32ebc8a8366bd81ed072e8f3"
 dependencies = [
  "atomic-waker",
  "bytes",
@@ -2006,9 +2006,9 @@ checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 
 [[package]]
 name = "libc"
-version = "0.2.190"
+version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ce5d3ddc6d3fa000eb1536d85e147bfe31aacaba692ed6a876f95cb7c855be78"
+checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 
 [[package]]
 name = "libsqlite3-sys"
@@ -4125,9 +4125,9 @@ dependencies = [
 
 [[package]]
 name = "zip"
-version = "9.8.1"
+version = "9.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a9534624d547e3f516ecde0ed9a70d37788f01d340efcfdd03bf3ea8e163c1d0"
+checksum = "07db37dec4a7c468df4723fba4cadb4822d1d0f10dbea367100b6a6881b2a9c9"
 dependencies = [
  "constant_time_eq 0.6.1",
  "crc32fast",
