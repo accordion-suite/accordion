@@ -849,6 +849,88 @@ async fn only_the_owner_sets_storage_limits() {
 }
 
 #[tokio::test]
+async fn new_people_start_with_the_default_storage_limit() {
+    let server = start().await;
+    let admin = server.add(&server.owner, "jo", "admin").await;
+    let path = "/api/people/default-storage-limit";
+    let limits = || async {
+        let (_, list) = server
+            .send("GET", "/api/people", Some(&server.owner), None)
+            .await;
+        let people: Vec<_> = list["people"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|person| {
+                (
+                    person["username"].as_str().unwrap().to_owned(),
+                    person["storage"]["limit"].clone(),
+                )
+            })
+            .collect();
+        (list["default_storage_limit"].clone(), people)
+    };
+    assert_eq!(limits().await.0, Value::Null);
+
+    // Only the owner sets it, and never to zero.
+    let (status, body) = server
+        .send("PUT", path, Some(&admin), Some(json!({ "bytes": 1000 })))
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(error(&body), "Only the owner can set storage limits.");
+    let (status, _) = server
+        .send(
+            "PUT",
+            path,
+            Some(&server.owner),
+            Some(json!({ "bytes": 0 })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let (status, _) = server
+        .send(
+            "PUT",
+            path,
+            Some(&server.owner),
+            Some(json!({ "bytes": 1000 })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    // Someone an admin adds starts with it, and people who were already
+    // here keep no limit.
+    server.add(&admin, "sam", "user").await;
+    let (default, people) = limits().await;
+    assert_eq!(default, json!(1000));
+    for (username, limit) in people {
+        let expected = if username == "sam" {
+            json!(1000)
+        } else {
+            Value::Null
+        };
+        assert_eq!(limit, expected, "{username}");
+    }
+
+    let (status, _) = server
+        .send(
+            "PUT",
+            path,
+            Some(&server.owner),
+            Some(json!({ "bytes": null })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    server.add(&server.owner, "gil", "user").await;
+    let (default, people) = limits().await;
+    assert_eq!(default, Value::Null);
+    let gil = people
+        .iter()
+        .find(|(username, _)| username == "gil")
+        .unwrap();
+    assert_eq!(gil.1, Value::Null);
+}
+
+#[tokio::test]
 async fn only_the_owner_deletes_admins_and_nobody_deletes_the_owner() {
     let server = start().await;
     let admin = server.add(&server.owner, "jo", "admin").await;

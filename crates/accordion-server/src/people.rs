@@ -14,6 +14,8 @@
 //!
 //! Like the other admin APIs, it answers only on the home network.
 
+use std::num::NonZeroU64;
+
 use accordion_core::identity::{
     AppPasswords, LinkPurpose, LinkToken, Member, PasswordLink, SignedIn, User,
 };
@@ -34,6 +36,10 @@ use crate::device_setups::SetupView;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/people", get(list).post(add))
+        .route(
+            "/api/people/default-storage-limit",
+            put(set_default_storage_limit),
+        )
         .route("/api/people/{id}", delete(delete_person))
         .route("/api/people/{id}/name", put(rename))
         .route("/api/people/{id}/password-link", post(password_link))
@@ -117,6 +123,9 @@ struct PeopleView {
     /// Whether the signed-in admin may set storage limits, so the page
     /// offers it.
     can_set_storage_limits: bool,
+    /// The limit new accounts start with, in bytes. `None` when there's no
+    /// limit, or storage couldn't say.
+    default_storage_limit: Option<u64>,
     /// The signed-in admin, whom the page suggests for a deleted account's
     /// files.
     you: UserId,
@@ -223,10 +232,15 @@ async fn list(
         };
         people.push(person(member, &me.user, storage, setup));
     }
+    let default_storage_limit = match &state.storage {
+        Some(storage) => storage.default_quota().await.ok().flatten(),
+        None => None,
+    };
     Ok(Json(PeopleView {
         people,
         can_add_admins: me.user.role == Role::Owner,
         can_set_storage_limits: me.user.role == Role::Owner,
+        default_storage_limit,
         you: me.user.id,
     }))
 }
@@ -261,7 +275,8 @@ struct NewPerson {
 }
 
 /// `POST /api/people`: adds an account without a password, and returns the
-/// link for the person to set one.
+/// link for the person to set one. The account starts with the default
+/// storage limit, if the owner set one.
 async fn add(
     State(state): State<AppState>,
     Authenticated(me): Authenticated,
@@ -276,6 +291,29 @@ async fn add(
         .add_member(&request.username, &request.display_name, request.role)
         .await?;
     tracing::info!(user = %me.user.id, added = %user.id, role = %user.role, "added an account");
+    if let Some(storage) = &state.storage {
+        // The account exists by now, so a failure here still returns its
+        // link. The People page shows it without a limit, which the owner
+        // can set by hand.
+        let limited = match storage.default_quota().await {
+            Ok(Some(bytes)) => storage
+                .acting_as(actor(&me))
+                .set_quota(user.id, Some(bytes))
+                .await
+                .map(|()| Some(bytes)),
+            Ok(None) => Ok(None),
+            Err(err) => Err(err),
+        };
+        match limited {
+            Ok(Some(bytes)) => {
+                tracing::info!(user = %me.user.id, target = %user.id, bytes, "applied the default storage limit");
+            }
+            Ok(None) => {}
+            Err(err) => {
+                tracing::warn!(%err, target = %user.id, "couldn't apply the default storage limit");
+            }
+        }
+    }
     Ok(secret(token, &link, StatusCode::CREATED))
 }
 
@@ -384,6 +422,41 @@ async fn set_storage_limit(
         .set_quota(id, request.bytes)
         .await?;
     tracing::info!(user = %me.user.id, target = %id, bytes = ?request.bytes, "set a storage limit");
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `PUT /api/people/default-storage-limit`: sets the limit new accounts start
+/// with, or `None` for no limit. Existing accounts keep theirs.
+async fn set_default_storage_limit(
+    State(state): State<AppState>,
+    Authenticated(me): Authenticated,
+    Json(request): Json<NewStorageLimit>,
+) -> Result<StatusCode, ApiError> {
+    check_admin(&me)?;
+    if me.user.role != Role::Owner {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "Only the owner can set storage limits.",
+        ));
+    }
+    let bytes = match request.bytes {
+        Some(bytes) => Some(NonZeroU64::new(bytes).ok_or_else(|| {
+            ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "Choose a limit above zero, or no limit.",
+            )
+        })?),
+        None => None,
+    };
+    let storage = state
+        .storage
+        .as_ref()
+        .ok_or_else(ApiError::server_problem)?;
+    storage
+        .acting_as(actor(&me))
+        .set_default_quota(bytes)
+        .await?;
+    tracing::info!(user = %me.user.id, bytes = ?request.bytes, "set the default storage limit");
     Ok(StatusCode::NO_CONTENT)
 }
 
