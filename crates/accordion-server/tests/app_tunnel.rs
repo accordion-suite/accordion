@@ -405,6 +405,54 @@ async fn the_app_goes_direct_at_home_and_through_the_tunnel_away() {
     assert_eq!(again.me().await.unwrap().username, "alex");
 }
 
+/// An app that started before remote access was turned on, so it has no
+/// tunnel. Renewing while it's home gets it one, without a restart, and
+/// it carries on through the tunnel once it leaves.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_app_without_a_tunnel_gets_one_without_restarting() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let mut home = start("home.test", "alex", Serve::Both(listener)).await;
+
+    let client = Client::new(&origin, Some(home.app_session.clone())).unwrap();
+    assert_eq!(client.me().await.unwrap().username, "alex");
+    assert!(!client.has_tunnel());
+
+    let setup = client.renew_tunnel().await.unwrap().unwrap();
+    assert!(client.has_tunnel());
+    // Renewing again with the same key changes nothing.
+    assert_eq!(client.renew_tunnel().await.unwrap(), None);
+
+    // Every clone shares the new tunnel, as the app's engine, File
+    // Explorer, and browser proxy do.
+    let clone = client.clone();
+    home.stop_direct.take().unwrap().send(()).unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let mut reached = None;
+    for _ in 0..5 {
+        if let Ok(me) = clone.me().await {
+            reached = Some(me.username);
+            break;
+        }
+    }
+    assert_eq!(reached.as_deref(), Some("alex"));
+    assert_eq!(clone.via(), Some(Via::Tunnel));
+    assert_eq!(client.via(), Some(Via::Tunnel));
+
+    // The setup kept with the account works for the next start.
+    let again = Client::with_reach(
+        &origin,
+        Some(home.app_session.clone()),
+        Reach {
+            tunnel: Some(setup),
+            only: Some(Via::Tunnel),
+            ..Reach::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(again.me().await.unwrap().username, "alex");
+}
+
 /// A browser on a computer away from home, reaching the server through the
 /// app's proxy and the account's tunnel (decision 25). The server's name
 /// doesn't resolve, as at someone else's home, so only the tunnel reaches
