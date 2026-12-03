@@ -19,6 +19,13 @@ on:
         description: Also lint and test on Windows, as the desktop app needs.
         type: boolean
         default: false
+      macos:
+        description: >-
+          Cargo's package arguments to also lint and test on macOS, such as
+          `--workspace` for the desktop app or `-p accordion-sync` for
+          core, whose server crates only build on Linux. Empty skips macOS.
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -187,6 +194,21 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo clippy --workspace --all-targets --all-features --locked
       - run: cargo test --workspace --all-features --locked
+
+  # macOS, for the desktop app and the sync engine under it (decision 23).
+  macos:
+    name: Test (macOS)
+    if: inputs.macos != ''
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy --no-self-update
+          rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo clippy ${{ inputs.macos }} --all-targets --all-features --locked
+      - run: cargo test ${{ inputs.macos }} --all-features --locked
 
   deny:
     name: Licenses, advisories, and sources
