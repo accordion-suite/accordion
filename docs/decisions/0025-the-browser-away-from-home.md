@@ -150,7 +150,7 @@ So the app doesn't need a helper that keeps running, and adding `DIRECT` keeps t
 - **The server's temporary-key check** (`remote::limit_temporary_keys`) gains the sign-in, welcome, and approval addresses for these keys.
 - **The web app** gains **Set up a computer** on the People page, and shows pending setups in **Apps and devices**.
 - **The user guide** for family members becomes: install, paste, sign in. The WireGuard app moves to the admin guide, for phones until the phone app exists and for computers without Accordion's app.
-- **macOS** gets the same proxy through its system proxy settings when its app is built. Linux desktops vary too much, so the Linux client leaves the browser to the WireGuard app.
+- **macOS** gets the same proxy through its system proxy settings, once the person allows it with the Mac's password (decision 23's **The macOS app**). Linux desktops vary too much, so the Linux client leaves the browser to the WireGuard app.
 - **The phone app** carries its own tunnel and shows the web app in its tabs, as the spec's app shapes describe, so this decision doesn't change phones.
 
 ## Build order
