@@ -48,6 +48,7 @@ use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, watch};
+use tokio::time::Instant;
 
 use crate::{AppState, log};
 
@@ -87,6 +88,12 @@ const WAITING_CONNECTIONS: usize = 64;
 /// stops working soon after the code expires.
 const PEERS_CHECK: Duration = Duration::from_secs(30);
 
+/// How long a temporary key stays in the tunnel after its code or setup is
+/// used or canceled. The reply that ended it travels back through it, and
+/// would otherwise be lost, leaving the app or browser waiting until it
+/// times out. Nothing else reaches the server through it meanwhile.
+const LEAVING_KEY: Duration = Duration::from_secs(5);
+
 /// The only address a code's temporary key reaches.
 pub(crate) const REDEEM_PATH: &str = "/api/app-codes/redeem";
 
@@ -114,6 +121,9 @@ pub struct RemoteAccess {
     /// The tunnel addresses of setups' temporary keys, with the setup and
     /// whose it is.
     setups: Arc<watch::Sender<HashMap<Ipv4Addr, (DeviceSetupId, UserId)>>>,
+    /// The tunnel addresses of temporary keys whose code or setup just
+    /// ended, kept for [`LEAVING_KEY`] so the last reply gets out.
+    leaving: Arc<watch::Sender<HashSet<Ipv4Addr>>>,
 }
 
 /// What runs once the server serves its routes.
@@ -219,6 +229,7 @@ impl RemoteAccess {
             running: Arc::default(),
             trusted: Arc::new(watch::channel(HashSet::new()).0),
             setups: Arc::new(watch::channel(HashMap::new()).0),
+            leaving: Arc::new(watch::channel(HashSet::new()).0),
         })
     }
 
@@ -499,10 +510,13 @@ impl RemoteAccess {
         {
             return Reacher::Trusted;
         }
-        match self.setups.borrow().get(&address) {
-            Some(&(id, user)) => Reacher::Setup(SetupConnection { id, user }),
-            None => Reacher::Code,
+        if let Some(&(id, user)) = self.setups.borrow().get(&address) {
+            return Reacher::Setup(SetupConnection { id, user });
         }
+        if self.leaving.borrow().contains(&address) {
+            return Reacher::Leaving;
+        }
+        Reacher::Code
     }
 }
 
@@ -514,6 +528,8 @@ enum Reacher {
     Code,
     /// A setup's temporary key.
     Setup(SetupConnection),
+    /// A temporary key whose code or setup just ended.
+    Leaving,
 }
 
 /// A connection through the temporary key of a setup an admin made for
@@ -623,6 +639,12 @@ pub async fn limit_temporary_keys(
                 .into_response()
             }
         }
+        Reacher::Leaving => ApiError::new(
+            StatusCode::FORBIDDEN,
+            "This connection's setup is over. If the app isn't set up yet, ask your admin for a \
+             new setup or code.",
+        )
+        .into_response(),
         Reacher::Setup(setup) => {
             if !setup_reaches(request.method(), request.uri().path()) {
                 return ApiError::new(
@@ -694,6 +716,39 @@ pub async fn limit_temporary_keys(
 
 /// The address that approves an app (decision 3).
 const APPROVE_PATH: &str = "/api/oauth/approve";
+
+/// Keeps temporary keys that were in the tunnel and aren't `wanted` now in
+/// `leaving` for [`LEAVING_KEY`], drops those whose time is up, and returns
+/// `wanted` with the leaving keys added. `before` and `trusted_before` are
+/// the tunnel's keys and trusted addresses until now.
+fn keep_leaving(
+    leaving: &mut HashMap<Ipv4Addr, (DevicePeer, Instant)>,
+    before: &[DevicePeer],
+    trusted_before: &HashSet<Ipv4Addr>,
+    mut wanted: Vec<DevicePeer>,
+    now: Instant,
+) -> Vec<DevicePeer> {
+    let kept = |address: &Ipv4Addr| wanted.iter().any(|peer| peer.address == *address);
+    for peer in before {
+        if !trusted_before.contains(&peer.address) && !kept(&peer.address) {
+            leaving
+                .entry(peer.address)
+                .or_insert((*peer, now + LEAVING_KEY));
+        }
+    }
+    leaving.retain(|address, (_, until)| *until > now && !kept(address));
+    wanted.extend(leaving.values().map(|(peer, _)| *peer));
+    wanted
+}
+
+/// Waits until the first of `leaving` should go, or forever if none is
+/// leaving.
+async fn until_first(leaving: &HashMap<Ipv4Addr, (DevicePeer, Instant)>) {
+    match leaving.values().map(|(_, until)| *until).min() {
+        Some(until) => tokio::time::sleep_until(until).await,
+        None => std::future::pending().await,
+    }
+}
 
 /// Whether a setup's temporary key may reach `path`: the pages and
 /// addresses that sign in, set a first password, and approve an app.
@@ -798,6 +853,8 @@ impl Drive {
         home_check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut recorded: HashMap<PublicKey, SystemTime> = HashMap::new();
         let mut load_devices = true;
+        // Temporary keys on their way out, with when they go.
+        let mut leaving: HashMap<Ipv4Addr, (DevicePeer, Instant)> = HashMap::new();
         let mut peers_check = tokio::time::interval(PEERS_CHECK);
         peers_check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
@@ -842,6 +899,16 @@ impl Drive {
                                     .collect()
                             })
                             .unwrap_or_default();
+                        let was_trusted = self.access.trusted.borrow().clone();
+                        let wanted = keep_leaving(
+                            &mut leaving,
+                            &self.peers.borrow(),
+                            &was_trusted,
+                            wanted,
+                            Instant::now(),
+                        );
+                        let leaving_addresses: HashSet<Ipv4Addr> =
+                            leaving.keys().copied().collect();
                         let setups: HashMap<Ipv4Addr, (DeviceSetupId, UserId)> = network
                             .map(|network| {
                                 list.iter()
@@ -857,6 +924,11 @@ impl Drive {
                         self.access.setups.send_if_modified(|current| {
                             let changed = *current != setups;
                             *current = setups;
+                            changed
+                        });
+                        self.access.leaving.send_if_modified(|current| {
+                            let changed = *current != leaving_addresses;
+                            *current = leaving_addresses;
                             changed
                         });
                         self.peers.send_if_modified(|peers| {
@@ -900,6 +972,7 @@ impl Drive {
                 }
                 Ok(()) = devices.changed() => load_devices = true,
                 _ = peers_check.tick() => load_devices = true,
+                () = until_first(&leaving) => load_devices = true,
                 Ok(()) = self.router.changed() => {}
                 _ = home_check.tick() => {
                     let home = Home::find(self.home_source);
@@ -1444,6 +1517,43 @@ mod tests {
         let name: ServerName = "ourhome.dedyn.io".parse().unwrap();
         assert_eq!(file_name(Some(&name)), "ourhome.conf");
         assert_eq!(file_name(None), "accordion.conf");
+    }
+
+    /// A code's or setup's key stays a moment after it ends, so the reply
+    /// that ended it gets out, while a removed device's goes at once.
+    #[test]
+    fn a_temporary_key_stays_a_moment_after_it_ends() {
+        let peer = |host: u8| DevicePeer {
+            public_key: PublicKey::from_bytes([host; 32]),
+            address: Ipv4Addr::new(10, 8, 0, host),
+        };
+        let (device, setup) = (peer(2), peer(3));
+        let trusted = HashSet::from([device.address]);
+        let start = Instant::now();
+        let mut leaving = HashMap::new();
+
+        // The setup ends and the device is removed.
+        let wanted = keep_leaving(&mut leaving, &[device, setup], &trusted, vec![], start);
+        assert_eq!(wanted, vec![setup]);
+        assert!(leaving.contains_key(&setup.address));
+
+        // Loading again soon after keeps it, still with its first deadline.
+        let soon = start + Duration::from_secs(1);
+        let wanted = keep_leaving(&mut leaving, &wanted, &HashSet::new(), vec![], soon);
+        assert_eq!(wanted, vec![setup]);
+        assert_eq!(leaving[&setup.address].1, start + LEAVING_KEY);
+
+        // Then it goes.
+        let later = start + LEAVING_KEY;
+        let wanted = keep_leaving(&mut leaving, &wanted, &HashSet::new(), vec![], later);
+        assert!(wanted.is_empty());
+        assert!(leaving.is_empty());
+
+        // A key that's wanted again isn't leaving.
+        keep_leaving(&mut leaving, &[setup], &HashSet::new(), vec![], start);
+        let wanted = keep_leaving(&mut leaving, &[setup], &HashSet::new(), vec![setup], soon);
+        assert_eq!(wanted, vec![setup]);
+        assert!(leaving.is_empty());
     }
 
     #[test]
