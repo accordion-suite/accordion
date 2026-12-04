@@ -197,6 +197,11 @@ async fn the_sync_client_signs_in_through_the_browser() {
 
     let client = Client::new(&server.origin, Some(added.signed_in.token)).unwrap();
     assert_eq!(client.me().await.unwrap().username, "alex");
+    // The desktop app offers the same apps as the web app's grid. This
+    // server runs no modules, so both lists are empty.
+    let (_, session) = server.send("GET", "/api/session", None).await;
+    let modules = client.modules().await.unwrap();
+    assert_eq!(serde_json::json!(modules), session["modules"]);
     let (_, sessions) = server.send("GET", "/api/sessions", None).await;
     assert!(
         sessions
