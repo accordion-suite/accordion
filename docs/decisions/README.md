@@ -39,5 +39,6 @@ Each file in this folder records one significant decision about how Accordion is
 | [33](0033-transcribing-voice-memos.md) | Transcribing voice memos | Accepted |
 | [34](0034-importing-from-google-takeout.md) | Importing from Google Takeout | Accepted |
 | [35](0035-groups-and-shared-drives.md) | Groups and shared drives | Accepted |
+| [36](0036-styles-and-colors.md) | Styles and colors | Accepted |
 
 To add a decision, copy the structure of an existing record, give it the next number, and add it to this table.
