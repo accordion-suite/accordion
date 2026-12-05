@@ -809,3 +809,76 @@ async fn an_app_signs_in_through_the_browser() {
         "{listed}"
     );
 }
+
+#[tokio::test]
+async fn the_style_and_color_follow_the_account() {
+    let server = start().await;
+    let cookie = server.sign_in().await;
+    let session = |cookie: &str| browser("GET", "/api/session").header(header::COOKIE, cookie);
+
+    let before = json(server.send(session(&cookie), Body::empty()).await).await;
+    assert_eq!(
+        before["appearance"],
+        json!({ "style": "bubble", "color": "blue" })
+    );
+
+    // Another browser hears about the change.
+    let other = server.sign_in().await;
+    let response = server
+        .send(
+            browser("GET", "/api/live").header(header::COOKIE, &other),
+            Body::empty(),
+        )
+        .await;
+    let mut body = response.into_body();
+    read_until(&mut body, "retry:").await;
+
+    let set = server
+        .send(
+            browser("PUT", "/api/account/appearance").header(header::COOKIE, &cookie),
+            json_body(json!({ "style": "slate", "color": "purple" })),
+        )
+        .await;
+    assert_eq!(set.status(), StatusCode::OK);
+    assert_eq!(
+        json(set).await,
+        json!({ "style": "slate", "color": "purple" })
+    );
+    read_until(&mut body, "event: account.appearance").await;
+
+    let after = json(server.send(session(&other), Body::empty()).await).await;
+    assert_eq!(
+        after["appearance"],
+        json!({ "style": "slate", "color": "purple" })
+    );
+    let read = json(
+        server
+            .send(
+                browser("GET", "/api/account/appearance").header(header::COOKIE, &other),
+                Body::empty(),
+            )
+            .await,
+    )
+    .await;
+    assert_eq!(read, json!({ "style": "slate", "color": "purple" }));
+
+    for wrong in [
+        json!({ "style": "paper", "color": "blue" }),
+        json!({ "style": "bubble", "color": "Blue" }),
+    ] {
+        let refused = server
+            .send(
+                browser("PUT", "/api/account/appearance").header(header::COOKIE, &cookie),
+                json_body(wrong),
+            )
+            .await;
+        assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+    }
+    let anonymous = server
+        .send(
+            browser("PUT", "/api/account/appearance"),
+            json_body(json!({ "style": "slate", "color": "red" })),
+        )
+        .await;
+    assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
+}

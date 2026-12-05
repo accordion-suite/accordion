@@ -1,7 +1,7 @@
 //! `/api/session`: sign in, check who's signed in, and sign out.
 
 use accordion_core::events::{Actor, Via};
-use accordion_core::identity::{AuthMethod, Client, Session, SignedIn, User};
+use accordion_core::identity::{Appearance, AuthMethod, Client, Session, SignedIn, User};
 use accordion_types::{Role, SessionId, UserId};
 use axum::Json;
 use axum::extract::State;
@@ -11,6 +11,7 @@ use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 
 use crate::AppState;
+use crate::account::AppearanceView;
 use crate::device;
 use crate::network::Connection;
 use accordion_module::ApiError;
@@ -32,6 +33,8 @@ pub struct SessionResponse {
     /// The modules that are on and live in the web app, such as `drive`
     /// and `notes`, so it shows only those.
     modules: Vec<&'static str>,
+    /// The style and color the app draws in (decision 36).
+    appearance: AppearanceView,
 }
 
 #[derive(Serialize)]
@@ -53,15 +56,25 @@ struct SessionView {
 impl SessionResponse {
     /// `admin_pages_open` is whether the admin pages open on the request's
     /// connection, whoever's signed in.
-    pub(crate) fn new(
+    pub(crate) async fn new(
         state: &AppState,
         user: User,
         session: Session,
         admin_pages_open: bool,
     ) -> Self {
         let admin_pages = admin_pages_open && matches!(user.role, Role::Owner | Role::Admin);
+        // Drawing in the default beats failing to sign in.
+        let appearance = state
+            .identity
+            .appearance(user.id)
+            .await
+            .unwrap_or_else(|err| {
+                tracing::warn!(%err, user = %user.id, "couldn't read the style and color");
+                Appearance::default()
+            });
         Self {
             admin_pages,
+            appearance: appearance.into(),
             modules: state.modules.mounted().in_web_app(),
             user: UserView {
                 id: user.id,
@@ -106,12 +119,15 @@ pub async fn sign_in(
     tracing::info!(user = %user.id, session = %session.id, "signed in");
     Ok((
         [(SET_COOKIE, auth::session_cookie(&token))],
-        Json(SessionResponse::new(
-            &state,
-            user,
-            session,
-            state.admin_access.allows(Some(connection.0)),
-        )),
+        Json(
+            SessionResponse::new(
+                &state,
+                user,
+                session,
+                state.admin_access.allows(Some(connection.0)),
+            )
+            .await,
+        ),
     )
         .into_response())
 }
@@ -122,12 +138,15 @@ pub async fn current(
     Authenticated(SignedIn { user, session, .. }): Authenticated,
     connection: Connection,
 ) -> Json<SessionResponse> {
-    Json(SessionResponse::new(
-        &state,
-        user,
-        session,
-        state.admin_access.allows(Some(connection.0)),
-    ))
+    Json(
+        SessionResponse::new(
+            &state,
+            user,
+            session,
+            state.admin_access.allows(Some(connection.0)),
+        )
+        .await,
+    )
 }
 
 #[derive(Deserialize)]

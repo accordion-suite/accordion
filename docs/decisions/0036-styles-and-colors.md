@@ -75,8 +75,9 @@ Light or dark picks which version of the chosen style and color is shown. Every 
 
 **Style and color are kept on the account. Light or dark stays per device.**
 
-- Core's identity stores them (migration `identity_appearance`: person, style, color), with `appearance` and `set_appearance` in its public API. The suite answers `PUT /api/account/appearance` and adds `appearance` to `GET /api/session`.
-- The browser caches the last answer in `localStorage`. An inline script in the page reads it and sets `data-style` and `data-color` on `<html>` before the first draw, as it already does for light and dark. The session's answer then corrects it if it changed elsewhere.
+- Core's identity stores them (migration 11, `identity_appearance`: person, style, color), with `appearance` and `set_appearance` in its public API. The suite answers `GET` and `PUT /api/account/appearance` and adds `appearance` to `GET /api/session`. Choosing them isn't in the admin log, since it's a personal choice like a browser setting.
+- The browser caches the last answer in `localStorage` (`accordion.style` and `accordion.color`). The app's script reads it and sets `data-style` and `data-color` on `<html>` before it first draws, as it already does for light and dark. The session's answer then corrects it if it changed elsewhere.
+- The browser's own bar (`theme-color`), on phones and installed apps, takes the page's color whenever the style, color, or light or dark changes.
 - A live hint (`account.appearance`) updates other open tabs and devices without a reload.
 - An unknown style or color from an older or newer server falls back to Bubble and Blue.
 

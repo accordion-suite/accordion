@@ -1,13 +1,16 @@
 //! The API behind the web app's Account and Apps and devices settings:
 //! app passwords, so standard clients such as File Explorer, Finder, and
 //! phone apps can reach Drive (decision 3 in `docs/decisions`), codes that
-//! add Accordion's own apps (decision 23), changing a password, and changing
-//! a name.
+//! add Accordion's own apps (decision 23), changing a password, changing a
+//! name, and the style and color the app draws in (decision 36).
 //!
 //! Every user can use it from anywhere, unlike the admin APIs.
 
 use accordion_core::events::{Actor, Via};
-use accordion_core::identity::{self, AppPassword, AppPasswordUse, Client, Session};
+use accordion_core::identity::{
+    self, AppPassword, AppPasswordUse, Appearance, Client, Color, Session, Style,
+};
+use accordion_core::live::Hint;
 use accordion_gateway::tunnel::{Key, PublicKey};
 use accordion_module::auth::actor;
 use accordion_module::{ApiError, Authenticated};
@@ -36,6 +39,10 @@ pub fn routes() -> Router<AppState> {
         .route("/api/app-codes/redeem", post(redeem_app_code))
         .route("/api/account/password", post(change_password))
         .route("/api/account/name", put(rename))
+        .route(
+            "/api/account/appearance",
+            get(appearance).put(set_appearance),
+        )
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
@@ -473,4 +480,63 @@ async fn rename(
     }
     tracing::info!(user = %me.user.id, "changed their name");
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// The live hint that a person's style or color changed, so their other
+/// tabs and devices draw in it without a reload.
+const APPEARANCE_HINT: &str = "account.appearance";
+
+/// A person's style and color, by name.
+#[derive(Serialize)]
+pub(crate) struct AppearanceView {
+    style: &'static str,
+    color: &'static str,
+}
+
+impl From<Appearance> for AppearanceView {
+    fn from(appearance: Appearance) -> Self {
+        Self {
+            style: appearance.style.as_str(),
+            color: appearance.color.as_str(),
+        }
+    }
+}
+
+/// `GET /api/account/appearance`: the signed-in user's style and color.
+async fn appearance(
+    State(state): State<AppState>,
+    Authenticated(me): Authenticated,
+) -> Result<Json<AppearanceView>, ApiError> {
+    Ok(Json(state.identity.appearance(me.user.id).await?.into()))
+}
+
+#[derive(Deserialize)]
+struct NewAppearance {
+    style: String,
+    color: String,
+}
+
+/// `PUT /api/account/appearance`: keeps the signed-in user's style and
+/// color, and tells their open tabs and devices.
+async fn set_appearance(
+    State(state): State<AppState>,
+    Authenticated(me): Authenticated,
+    Json(request): Json<NewAppearance>,
+) -> Result<Json<AppearanceView>, ApiError> {
+    let (Some(style), Some(color)) = (Style::parse(&request.style), Color::parse(&request.color))
+    else {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "Choose a style and a color from the list.",
+        ));
+    };
+    let appearance = Appearance { style, color };
+    state
+        .identity
+        .set_appearance(me.user.id, appearance)
+        .await?;
+    if let Some(live) = &state.live {
+        live.send(Hint::person(APPEARANCE_HINT, me.user.id));
+    }
+    Ok(Json(appearance.into()))
 }

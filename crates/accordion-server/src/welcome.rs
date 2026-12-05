@@ -107,12 +107,15 @@ async fn set_password(
     tracing::info!(user = %user.id, session = %session.id, "set a password from a link");
     Ok((
         [(SET_COOKIE, auth::session_cookie(&token))],
-        Json(SessionResponse::new(
-            &state,
-            user,
-            session,
-            state.admin_access.allows(Some(connection.0)),
-        )),
+        Json(
+            SessionResponse::new(
+                &state,
+                user,
+                session,
+                state.admin_access.allows(Some(connection.0)),
+            )
+            .await,
+        ),
     )
         .into_response())
 }
