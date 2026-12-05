@@ -37,15 +37,33 @@ Density belongs to Slate rather than being a setting of its own, so there are tw
 
 **Color** offers eight presets: **Blue** (today's, the default), **Purple**, **Teal**, **Green**, **Orange**, **Red**, **Pink**, and **Graphite**. No custom color: each preset is tuned by hand for light and dark.
 
-A color sets the accent tokens: `--accent`, `--accent-text`, `--accent-soft`, `--on-accent-soft`, `--selected`, and `--focus`. That covers buttons, links, selection, focus rings, and the selected sidebar item. Each preset must pass, in both light and dark:
+A color sets the accent tokens: `--accent`, `--accent-text`, `--accent-soft`, `--on-accent-soft`, `--selected`, and `--focus`. That covers buttons, links, selection, focus rings, and the selected sidebar item.
+
+In Bubble, a color also turns the grays (`--text`, `--muted`, `--page`, `--panel`, `--surface`, `--surface-strong`, and `--border`) toward its own hue at the same lightness, as Google's own apps do. Bubble's grays lean blue today, and blue-gray surfaces look wrong beside an orange or green accent. Blue keeps today's grays exactly. Slate's grays stay neutral in every color.
+
+| Color | Light accent | Dark accent |
+|---|---|---|
+| Blue | `#1a5fb4` | `#8ab4f0` |
+| Purple | `#6a3fb5` | `#c2a6f2` |
+| Teal | `#006c74` | `#6dcfd8` |
+| Green | `#2a7034` | `#86d290` |
+| Orange | `#a94a05` | `#f3a868` |
+| Red | `#b5223f` | `#f4a0ae` |
+| Pink | `#a62f72` | `#f1a3cc` |
+| Graphite | `#3d444e` | `#c5cad2` |
+
+Every style and color must pass, in both light and dark:
 
 - 4.5:1 for `--accent-text` on `--accent`, and for `--accent` as link text on `--panel`.
 - 4.5:1 for `--on-accent-soft` on `--accent-soft`.
 - 3:1 for `--focus` against `--panel` and `--page`.
+- 4.5:1 for `--text` on `--selected`, and for `--muted` on `--surface`, since a color now sets the selected row and, in Bubble, the grays.
 
-A test checks these numbers for every preset, so a new or changed color can't ship unreadable.
+`src/colors.test.ts` in the web app reads `app.css`, works out each combination's tokens as the browser's cascade does, and checks these numbers, so a new or changed color, or a mistyped selector, can't ship unreadable. It also checks that choosing Light or Dark gives the same tokens as a device set to it, since the dark blocks appear twice.
 
-Red stays clear of errors: errors keep their own tokens and icons, so a red accent never reads as a warning on its own.
+Red stays clear of errors. Its accent is a crimson (`#b5223f`), apart from the errors' brick red (`#b3261e`), and errors keep their own tokens, icons, and tinted boxes, so a red button never reads as a warning on its own.
+
+Graphite has no hue: a near-black accent in light and a light gray one in dark, with dark text on its buttons. In Bubble, its grays keep a little coolness, so the page isn't flat.
 
 ### Light or dark
 
@@ -68,7 +86,7 @@ Light or dark picks which version of the chosen style and color is shown. Every 
 - **Density is one factor, `--density`,** that multiplies the height of controls and rows (buttons, fields, the search box, sidebar places, list rows, menu items, toolbars, and Settings' rows and cards), never widths or text. One number keeps every page's rows in proportion, where a spacing scale would need each page tuned again.
 - **Bubble's values equal today's,** so the first step changes nothing on screen.
 - **`:root[data-style="slate"]`** overrides the shape, density, and surface tokens. Slate's neutral surfaces get their own dark values.
-- **`:root[data-color="purple"]`** and the others override the accent tokens, with dark versions alongside the existing dark block.
+- **`:root[data-color="purple"]`** and the others override the accent tokens, and `:root[data-color="purple"]:not([data-style="slate"])` Bubble's grays, each with its dark versions after the existing dark blocks. Blue is the base tokens and has no attribute, so an unknown color draws Blue.
 
 ### Not affected
 
@@ -81,7 +99,7 @@ Light or dark picks which version of the chosen style and color is shown. Every 
 1. **Tokens.** Turn radii, row heights, and padding into tokens with Bubble's values. Nothing on screen changes (compare screenshots before and after).
 2. **Slate.** The style's tokens, light and dark, then check every page at both densities on desktop and phone widths.
 3. **Colors.** The eight presets, light and dark, and the contrast test.
-4. **Keeping and choosing.** Core's table and API, the suite's route and session field, the live hint, the cache and inline script, and the **Appearance** page with a small preview for each style and a swatch for each color.
+4. **Keeping and choosing.** Core's table and API, the suite's route and session field, the live hint, the cache and inline script, the browser bar's color (`theme-color`) following the page, and the **Appearance** page with a small preview for each style and a swatch for each color.
 
 ## Later
 
