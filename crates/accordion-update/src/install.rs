@@ -227,9 +227,8 @@ fn prepare(
     let previous = paths.installed().join(package_name(from, &architecture));
     if !previous.is_file() {
         return Err(format!(
-            "There's no copy of the installed version, {from}, to go back to if the update \
-             fails, so Accordion didn't update. Install {} with the install command instead, \
-             which keeps a copy for next time",
+            "There's no copy of {from} to go back to if the update fails, so Accordion didn't \
+             update. Install {} with the install command instead, which keeps a copy for next time",
             request.version
         ));
     }
@@ -982,7 +981,7 @@ mod tests {
             report
                 .reason
                 .unwrap()
-                .contains("There's no copy of the installed version")
+                .contains("There's no copy of 0.2.0 to go back to")
         );
         assert!(setup.log().is_empty());
     }

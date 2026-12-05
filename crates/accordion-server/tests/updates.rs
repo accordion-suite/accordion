@@ -317,7 +317,12 @@ async fn an_admin_sees_a_newer_release() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(before["installed"], "0.1.0");
     assert_eq!(before["last_check"], Value::Null);
-    assert!(server.health().await.contains("hasn't checked yet"));
+    assert!(
+        server
+            .health()
+            .await
+            .contains("hasn't checked for updates yet")
+    );
 
     // Before the first full release, there's nothing to update to.
     let none = server.check().await;
@@ -481,10 +486,7 @@ async fn only_admins_manage_updates() {
     for (method, path) in [("GET", "/api/updates"), ("POST", "/api/updates/check")] {
         let (status, body) = server.send(method, path, &server.user).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path}");
-        assert_eq!(
-            body["error"],
-            "Only admins can manage updates. Ask your admin to check them."
-        );
+        assert_eq!(body["error"], "Only admins can manage updates.");
     }
     let (status, _) = server.send("GET", "/api/updates", "not-a-token").await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);

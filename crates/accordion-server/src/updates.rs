@@ -41,7 +41,7 @@ fn service(state: &AppState, user: &SignedIn) -> Result<Updates, ApiError> {
     if !matches!(user.user.role, Role::Owner | Role::Admin) {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
-            "Only admins can manage updates. Ask your admin to check them.",
+            "Only admins can manage updates.",
         ));
     }
     state.updates.clone().ok_or_else(|| {

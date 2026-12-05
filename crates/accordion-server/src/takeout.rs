@@ -68,8 +68,8 @@ fn api_error(err: imports::Error) -> ApiError {
             tracing::warn!("couldn't read Takeout archives: {why}");
             ApiError::new(
                 StatusCode::INTERNAL_SERVER_ERROR,
-                "Accordion couldn't read the archives. Check that they're the export's .zip or \
-                 .tgz files, then try again.",
+                "Accordion couldn't read the archives. Check that they're the .zip or .tgz files \
+                 from Google Takeout.",
             )
         }
         Error::Storage(err) => err.into(),

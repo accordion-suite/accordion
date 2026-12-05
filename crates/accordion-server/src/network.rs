@@ -82,8 +82,7 @@ pub async fn only_home_network(
     if access.allows(peer(request.extensions())) {
         return next.run(request).await;
     }
-    let message = "Accordion's admin pages only open on the same network as the server. \
-                   Connect to your home network, then try again.";
+    let message = "Admin pages are only available on your home network.";
     if request.uri().path().starts_with("/api/") {
         ApiError::new(StatusCode::FORBIDDEN, message).into_response()
     } else {

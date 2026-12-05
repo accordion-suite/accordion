@@ -237,8 +237,7 @@ impl Setup {
         }
         Err(ApiError::new(
             StatusCode::FORBIDDEN,
-            "That setup code isn't right. Check it on the server's screen or in its log, then \
-             try again.",
+            "That setup code isn't right. Check it on the server's screen or in its log.",
         ))
     }
 
@@ -337,8 +336,8 @@ impl Setup {
             let address = match source {
                 AddressSource::Detect => detect_address().map(IpAddr::V4).map_err(|err| {
                     format!(
-                        "Accordion couldn't find the server's network address ({err}). Check \
-                         that the server is connected to your home network, then try again."
+                        "Accordion couldn't find the server's network address ({err}). Check that \
+                         the server is on your home network, then try again."
                     )
                 })?,
                 AddressSource::Fixed(address) => address,
@@ -386,8 +385,8 @@ impl Setup {
             ) {
                 return Err(ApiError::new(
                     StatusCode::CONFLICT,
-                    "This server already has a name, so it can't restore a backup now. \
-                     Continue setting it up instead.",
+                    "This server already has a name, so it can't restore a backup. Continue setting \
+                     it up instead.",
                 ));
             }
             state.restore = RestoreProgress::Working { percent: 0 };
@@ -593,7 +592,7 @@ async fn only_home_network(request: Request, next: Next) -> Response {
     if !from_home {
         return (
             StatusCode::FORBIDDEN,
-            "Accordion's setup wizard only answers devices on the same network as the server.",
+            "The setup wizard only answers devices on the same network as the server.",
         )
             .into_response();
     }

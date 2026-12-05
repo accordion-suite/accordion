@@ -135,8 +135,8 @@ impl Health {
                 id: "certificate",
                 title: "Certificate",
                 state: Level::Warning,
-                summary: "This server doesn't have a name yet, so it has no certificate and \
-                          serves plain HTTP. Set its name with accordion set-name."
+                summary: "This server has no name yet, so it serves plain HTTP. Set one with \
+                          accordion set-name."
                     .to_owned(),
             }),
         }
@@ -188,8 +188,7 @@ pub(crate) fn link_check(health: &LinkHealth, now: SystemTime) -> Check {
     if !health.on {
         return check(
             Level::Ok,
-            "Link sharing is off, so files can be shared only with people who have an account. \
-             An admin can turn it on in Settings, under Remote access."
+            "Link sharing is off. An admin can turn it on in Settings, under Remote access."
                 .to_owned(),
         );
     }
@@ -200,8 +199,8 @@ pub(crate) fn link_check(health: &LinkHealth, now: SystemTime) -> Check {
         return check(
             Level::Ok,
             format!(
-                "Link sharing is on for testing. This server doesn't have a name, so links work \
-                 only on this network, over plain HTTP on port {}.",
+                "Link sharing is on for testing. Without a server name, links work only on this \
+                 network, over plain HTTP on port {}.",
                 health.listen_port
             ),
         );
@@ -291,9 +290,7 @@ pub(crate) fn remote_check(health: &RemoteHealth, now: SystemTime) -> Check {
     if !health.on {
         return check(
             Level::Ok,
-            "Remote access is off, so devices can reach the server only at home. An admin can \
-             turn it on in Settings, under Remote access."
-                .to_owned(),
+            "Remote access is off, so devices reach the server only at home.".to_owned(),
         );
     }
     if let Some(problem) = &health.home_problem {
@@ -446,8 +443,8 @@ fn address_check(name: &ServerName, status: Option<AddressStatus>, now: SystemTi
         None => (
             Level::Ok,
             format!(
-                "Accordion doesn't update the DNS record for {name}, because ACCORDION_ADDRESS \
-                 is off. Make sure the record holds the server's address on the home network."
+                "ACCORDION_ADDRESS is off, so Accordion doesn't update the DNS record for {name}. \
+                 Make sure it holds the server's home network address."
             ),
         ),
         Some(status) => {
@@ -498,9 +495,8 @@ fn local_name_check(status: &LocalNameStatus, name: Option<&NameHealth>) -> Chec
         LocalNameStatus::Announcing { name: local } => (
             Level::Warning,
             format!(
-                "Another device on the network already uses {LOCAL_NAME}, so devices find this \
-                 server at http://{local} instead. If it's another Accordion server, turn off \
-                 the one you don't use."
+                "Another device already uses {LOCAL_NAME}, so this server is at http://{local} \
+                 instead. If it's another Accordion server, turn off the one you don't use."
             ),
         ),
         LocalNameStatus::Failed { error } => {
@@ -527,10 +523,7 @@ fn local_name_check(status: &LocalNameStatus, name: Option<&NameHealth>) -> Chec
 
 fn web_check(web: &WebApp) -> Check {
     let (state, summary) = match web.damaged() {
-        [] => (
-            Level::Ok,
-            "The web app that shows Drive and Settings in a browser has all its files.".to_owned(),
-        ),
+        [] => (Level::Ok, "The web app has all its files.".to_owned()),
         [file] => (
             Level::Problem,
             format!(
@@ -628,8 +621,8 @@ fn transcripts_check(status: &TranscriptStatus) -> Option<Check> {
             TranscriptState::Failed(problem) => (
                 Level::Warning,
                 format!(
-                    "Accordion couldn't download the speech model for transcripts ({problem}). \
-                     An admin can try again in Settings, under Notes."
+                    "Accordion couldn't download the speech model for transcripts ({problem}). Try \
+                     again in Settings, under Notes."
                 ),
             ),
             TranscriptState::Downloading { done, total } if *total > 0 => (
@@ -723,9 +716,9 @@ fn storage_check(status: &StorageStatus) -> Check {
         (
             Level::Problem,
             format!(
-                "Accordion found {} that changed or went missing on the disk after they were \
-                 saved. The disk may be failing, so check its health. Then restore the damaged \
-                 files from a backup. Uploading a damaged file again also repairs it.",
+                "Accordion found {} that changed or went missing on the disk after they were saved. \
+                 The disk may be failing: check its health, then restore the damaged files from a \
+                 backup or upload them again.",
                 count(status.damaged, "stored file")
             ),
         )
@@ -746,8 +739,7 @@ fn storage_check(status: &StorageStatus) -> Check {
     } else {
         (
             Level::Ok,
-            "Accordion checks a few stored files each hour for damage, and none has turned up."
-                .to_owned(),
+            "Hourly checks have found no damaged files.".to_owned(),
         )
     };
     Check {
@@ -768,16 +760,15 @@ fn backup_check(status: &BackupStatus, now: SystemTime) -> Check {
     if status.key == KeyState::None {
         return check(
             Level::Warning,
-            "Backups are off, so a failing disk could lose everything on this server. Turn \
-             them on in Backups settings."
+            "Backups are off, so a failing disk could lose everything. Turn them on in Backups \
+             settings."
                 .to_owned(),
         );
     }
     if status.targets.is_empty() {
         return check(
             Level::Warning,
-            "Backups are on, but there's nowhere for them to go. Add a location, such as a USB \
-             disk, in Backups settings."
+            "Backups are on, but have nowhere to go. Add a location in Backups settings."
                 .to_owned(),
         );
     }
@@ -785,9 +776,7 @@ fn backup_check(status: &BackupStatus, now: SystemTime) -> Check {
     if status.targets.iter().all(|target| target.target.paused) {
         return check(
             Level::Warning,
-            "Backups are paused for every location, so nothing is being backed up. Turn one \
-             back on in Network settings."
-                .to_owned(),
+            "Backups are paused for every location. Resume one in Network settings.".to_owned(),
         );
     }
 
@@ -859,8 +848,8 @@ fn backup_check(status: &BackupStatus, now: SystemTime) -> Check {
     if status.key == KeyState::Unconfirmed {
         state = state.max(Level::Warning);
         notes.push(
-            "Confirm in Backups settings that you've saved the recovery key. You'll need it to \
-             restore a backup."
+            "Confirm in Backups settings that you've saved the recovery key. You need it to \
+             restore."
                 .to_owned(),
         );
     }
@@ -880,8 +869,7 @@ fn updates_check(status: &UpdateStatus, now: SystemTime) -> Check {
         return check(
             Level::Ok,
             format!(
-                "Accordion is installing {}. It restarts while it updates, so pages may stop \
-                 answering for a few minutes.",
+                "Accordion is installing {}. Pages may stop responding for a few minutes.",
                 installing.version
             ),
         );
@@ -894,8 +882,8 @@ fn updates_check(status: &UpdateStatus, now: SystemTime) -> Check {
             return check(
                 Level::Ok,
                 format!(
-                    "This server runs Accordion {installed}. Accordion doesn't check for updates \
-                     on its own, because the update check is turned off in Network settings."
+                    "This server runs Accordion {installed}. The update check is off in Network \
+                     settings."
                 ),
             );
         }
@@ -903,8 +891,7 @@ fn updates_check(status: &UpdateStatus, now: SystemTime) -> Check {
             None => check(
                 Level::Ok,
                 format!(
-                    "This server runs Accordion {installed}. Accordion checks for updates once a \
-                     day, and hasn't checked yet."
+                    "This server runs Accordion {installed}. It hasn't checked for updates yet."
                 ),
             ),
             Some(CheckResult {
@@ -1052,7 +1039,7 @@ async fn report(
     if !matches!(user.role, Role::Owner | Role::Admin) {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
-            "Only admins can see the server's health. Ask your admin to check it.",
+            "Only admins can see the server's health.",
         ));
     }
     let checks = state.health.checks(SystemTime::now());
@@ -1369,7 +1356,7 @@ mod tests {
         unconfirmed.key = KeyState::Unconfirmed;
         let unconfirmed = check(unconfirmed);
         assert_eq!(unconfirmed.state, Level::Warning);
-        assert!(unconfirmed.summary.ends_with("restore a backup."));
+        assert!(unconfirmed.summary.ends_with("You need it to restore."));
 
         assert_eq!(hour_label(0), "midnight");
         assert_eq!(hour_label(15), "3 p.m.");

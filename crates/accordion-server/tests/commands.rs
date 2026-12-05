@@ -94,7 +94,7 @@ async fn theres_nothing_to_reset_without_an_owner() {
     assert!(!output.status.success());
     assert!(output.stdout.is_empty());
     let message = String::from_utf8(output.stderr).unwrap();
-    assert!(message.contains("doesn't have an owner yet"), "{message}");
+    assert!(message.contains("has no owner yet"), "{message}");
 }
 
 /// Runs `cat` with `args` in the sandbox, with the server as the launcher,

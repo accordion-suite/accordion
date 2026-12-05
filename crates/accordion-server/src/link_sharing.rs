@@ -438,9 +438,9 @@ impl LinkSharing {
                 }
                 Err(err) => {
                     let problem = format!(
-                        "Accordion couldn't listen for links on port {}: {err}. If another \
-                         program uses that port, stop it, or set ACCORDION_LINKS_LISTEN to \
-                         another address, then restart Accordion.",
+                        "Accordion couldn't listen for links on port {}: {err}. Stop the program \
+                         using it, or set ACCORDION_LINKS_LISTEN to another address, then restart \
+                         Accordion.",
                         listen.port()
                     );
                     tracing::warn!("{problem}");
@@ -630,7 +630,7 @@ fn require_admin(user: &SignedIn) -> Result<(), ApiError> {
     }
     Err(ApiError::new(
         StatusCode::FORBIDDEN,
-        "Only admins can change link sharing. Ask your admin.",
+        "Only admins can change link sharing.",
     ))
 }
 

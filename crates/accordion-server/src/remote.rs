@@ -1029,7 +1029,7 @@ fn require_admin(user: &SignedIn) -> Result<(), ApiError> {
     }
     Err(ApiError::new(
         StatusCode::FORBIDDEN,
-        "Only admins can change remote access. Ask your admin.",
+        "Only admins can change remote access.",
     ))
 }
 
@@ -1452,8 +1452,7 @@ async fn register_app_tunnel(
     if me.session.client != accordion_core::identity::Client::App {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
-            "Only Accordion's apps can register a tunnel key. To reach Accordion from a \
-             browser away from home, add a device under Apps and devices.",
+            "Only Accordion's apps can register a tunnel key.",
         ));
     }
     let key = PublicKey::from_base64(&request.public_key)

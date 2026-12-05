@@ -819,11 +819,9 @@ fn show_setup_code() -> Result<(), Box<dyn Error>> {
             println!("{}", setup::group_code(&code));
             Ok(())
         }
-        None => Err(
-            "There's no setup code. Either Accordion is already set up, or it hasn't \
-                     started yet. Start Accordion, then try again."
-                .into(),
-        ),
+        None => {
+            Err("There's no setup code. Accordion is already set up, or hasn't started yet.".into())
+        }
     }
 }
 
@@ -868,8 +866,8 @@ async fn reset_owner_password() -> Result<(), Box<dyn Error>> {
         .map(|member| member.user)
         .find(|user| user.role == Role::Owner)
         .ok_or(
-            "This server doesn't have an owner yet, so there's no password to reset. Start \
-             Accordion and open the setup wizard to create the owner account.",
+            "This server has no owner yet, so there's no password to reset. Open the setup wizard \
+             to create the owner account.",
         )?;
     let origin = match Settings::load(&gateway_dir(&data_dir))? {
         Some(settings) => {
@@ -954,7 +952,7 @@ async fn set_name(name: &str, provider: &str, authority: Authority) -> Result<()
     let renewer = Renewer::from_settings(&gateway_dir, &settings, CertStore::new())?;
     eprintln!(
         "Getting a certificate for {}. This can take a few minutes while the DNS change reaches \
-         all of {provider}'s nameservers.",
+         {provider}'s nameservers.",
         settings.name
     );
     renewer.renew().await?;

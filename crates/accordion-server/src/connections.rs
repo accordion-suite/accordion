@@ -102,7 +102,7 @@ fn require_admin(user: &SignedIn) -> Result<(), ApiError> {
     }
     Err(ApiError::new(
         StatusCode::FORBIDDEN,
-        "Only admins can see and change the server's connections. Ask your admin.",
+        "Only admins can see and change the server's connections.",
     ))
 }
 
@@ -384,8 +384,8 @@ async fn set_address(
         (_, Some(_)) => {
             return Err(ApiError::new(
                 StatusCode::CONFLICT,
-                "The ACCORDION_ADDRESS setting on the server turns address updates off, so \
-                 this page can't turn them on. Change that setting, then restart Accordion.",
+                "ACCORDION_ADDRESS on the server turns address updates off. Change that setting, \
+                 then restart Accordion.",
             ));
         }
         (_, None) => {

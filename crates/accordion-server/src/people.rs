@@ -55,7 +55,7 @@ pub(crate) fn check_admin(me: &SignedIn) -> Result<(), ApiError> {
     }
     Err(ApiError::new(
         StatusCode::FORBIDDEN,
-        "Only admins can manage people. Ask your admin to add someone.",
+        "Only admins can manage people.",
     ))
 }
 

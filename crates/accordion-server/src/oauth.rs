@@ -73,14 +73,13 @@ impl Authorize {
         let bad = |message: &str| ApiError::new(StatusCode::BAD_REQUEST, message);
         if !CLIENTS.contains(&self.client_id.as_str()) {
             return Err(bad(
-                "This sign-in request isn't from one of Accordion's apps, so Accordion won't \
-                 sign it in. Close this page.",
+                "This sign-in request isn't from an Accordion app. Close this page.",
             ));
         }
         if !is_loopback_redirect(&self.redirect_uri) {
             return Err(bad(
-                "This sign-in request would send you somewhere other than the app on this \
-                 computer, so Accordion won't sign it in. Close this page.",
+                "This sign-in request would send you somewhere other than the app on this computer. \
+                 Close this page.",
             ));
         }
         if self.response_type != "code"

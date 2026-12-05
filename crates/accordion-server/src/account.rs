@@ -350,8 +350,8 @@ async fn redeem_app_code(
     else {
         return Err(ApiError::new(
             StatusCode::UNAUTHORIZED,
-            "That code doesn't work. It may have expired or been used already. Make a new one \
-             in Settings, under Apps and devices, then try again.",
+            "That code doesn't work. It may have expired or been used. Make a new one in Settings, \
+             under Apps and devices.",
         ));
     };
     let user = state

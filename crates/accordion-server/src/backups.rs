@@ -41,7 +41,7 @@ fn service(state: &AppState, user: &SignedIn) -> Result<Backup, ApiError> {
     if !matches!(user.user.role, Role::Owner | Role::Admin) {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
-            "Only admins can manage backups. Ask your admin to check them.",
+            "Only admins can manage backups.",
         ));
     }
     state.backup.clone().ok_or_else(|| {
