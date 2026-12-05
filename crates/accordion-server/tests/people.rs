@@ -1264,3 +1264,52 @@ async fn admins_at_home_manage_groups_and_everyone_can_list_them() {
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn admins_at_home_change_someones_picture() {
+    let server = start().await;
+    let sam = server.add(&server.owner, "sam", "user").await;
+    let sam_id = server.id_of("sam").await;
+    let owner_id = server.id_of("alex").await;
+    let picture = |id: &str| format!("/api/people/{id}/picture");
+
+    let (status, body) = server
+        .send(
+            "PUT",
+            &picture(&sam_id),
+            Some(&server.owner),
+            Some(json!({ "preset": "panda" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body, json!({ "preset": "panda" }));
+    let (_, all) = server.send("GET", "/api/pictures", Some(&sam), None).await;
+    assert_eq!(all, json!({ sam_id.clone(): { "preset": "panda" } }));
+
+    // Not a standard user for someone else, and not away from home.
+    let (status, _) = server
+        .send(
+            "PUT",
+            &picture(&owner_id),
+            Some(&sam),
+            Some(json!({ "preset": "fox" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = send(
+        &server.away,
+        "DELETE",
+        &picture(&sam_id),
+        Some(&server.owner),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    let (status, _) = server
+        .send("DELETE", &picture(&sam_id), Some(&server.owner), None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, all) = server.send("GET", "/api/pictures", Some(&sam), None).await;
+    assert_eq!(all, json!({}));
+}

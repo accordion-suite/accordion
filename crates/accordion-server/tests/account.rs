@@ -110,7 +110,7 @@ async fn start() -> Server {
             texts: Texts::open(
                 db,
                 storage,
-                thumbnails,
+                thumbnails.clone(),
                 dir.path(),
                 texts::Tools::installed(env!("CARGO_BIN_EXE_accordion")),
             )
@@ -137,7 +137,7 @@ async fn start() -> Server {
             live: Some(live),
             remote: None,
             link_sharing: None,
-            thumbnails: None,
+            thumbnails: Some(thumbnails),
             takeout: None,
             web: None,
         },
@@ -881,4 +881,177 @@ async fn the_style_and_color_follow_the_account() {
         )
         .await;
     assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
+}
+
+/// A picture upload from the web app, as `content_type`.
+fn upload(method: &str, content_type: &str) -> axum::http::request::Builder {
+    Request::builder()
+        .method(method)
+        .uri("/api/account/picture")
+        .header(header::HOST, HOST)
+        .header("sec-fetch-site", "same-origin")
+        .header(header::CONTENT_TYPE, content_type)
+}
+
+/// A JPEG made by libvips, with the camera's make and a GPS field added,
+/// as a phone's photo has.
+fn photo(dir: &std::path::Path) -> Vec<u8> {
+    let path = dir.join("photo.jpg");
+    let made = std::process::Command::new("vips")
+        .args(["xyz", path.to_str().unwrap(), "512", "512"])
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let jpeg = std::fs::read(path).unwrap();
+    // A TIFF header and one directory: the make, and a pointer to the GPS
+    // directory with the latitude's hemisphere.
+    let mut tiff = b"II*\0\x08\0\0\0".to_vec();
+    tiff.extend_from_slice(&2u16.to_le_bytes());
+    tiff.extend_from_slice(&[0x0f, 0x01, 2, 0, 6, 0, 0, 0, 56, 0, 0, 0]);
+    tiff.extend_from_slice(&[0x25, 0x88, 4, 0, 1, 0, 0, 0, 38, 0, 0, 0]);
+    tiff.extend_from_slice(&0u32.to_le_bytes());
+    tiff.extend_from_slice(&1u16.to_le_bytes());
+    tiff.extend_from_slice(&[0x01, 0x00, 2, 0, 2, 0, 0, 0, b'S', 0, 0, 0]);
+    tiff.extend_from_slice(&0u32.to_le_bytes());
+    tiff.extend_from_slice(b"Phone\0");
+    let mut segment = b"Exif\0\0".to_vec();
+    segment.extend_from_slice(&tiff);
+    let mut out = jpeg[..2].to_vec();
+    out.extend_from_slice(&[0xff, 0xe1]);
+    out.extend_from_slice(&((segment.len() + 2) as u16).to_be_bytes());
+    out.extend_from_slice(&segment);
+    out.extend_from_slice(&jpeg[2..]);
+    out
+}
+
+#[tokio::test]
+async fn pictures_show_for_everyone_and_lose_their_metadata() {
+    let server = start().await;
+    let cookie = server.sign_in().await;
+    let session = json(
+        server
+            .send(
+                browser("GET", "/api/session").header(header::COOKIE, &cookie),
+                Body::empty(),
+            )
+            .await,
+    )
+    .await;
+    let alex = session["user"]["id"].as_str().unwrap().to_owned();
+    let list = || browser("GET", "/api/pictures").header(header::COOKIE, &cookie);
+    assert_eq!(
+        json(server.send(list(), Body::empty()).await).await,
+        json!({})
+    );
+
+    // Another browser hears about each change.
+    let other = server.sign_in().await;
+    let response = server
+        .send(
+            browser("GET", "/api/live").header(header::COOKIE, &other),
+            Body::empty(),
+        )
+        .await;
+    let mut stream = response.into_body();
+    read_until(&mut stream, "retry:").await;
+
+    let fox = server
+        .send(
+            browser("PUT", "/api/account/picture").header(header::COOKIE, &cookie),
+            json_body(json!({ "preset": "fox" })),
+        )
+        .await;
+    assert_eq!(fox.status(), StatusCode::OK);
+    assert_eq!(json(fox).await, json!({ "preset": "fox" }));
+    read_until(&mut stream, "event: people.pictures").await;
+    assert_eq!(
+        json(server.send(list(), Body::empty()).await).await,
+        json!({ alex.clone(): { "preset": "fox" } })
+    );
+
+    // A photo comes back rebuilt at 256 pixels, without its metadata.
+    let sent = photo(server._dir.path());
+    let uploaded = server
+        .send(
+            upload("PUT", "image/jpeg").header(header::COOKIE, &cookie),
+            Body::from(sent.clone()),
+        )
+        .await;
+    assert_eq!(uploaded.status(), StatusCode::OK);
+    let version = json(uploaded).await["version"].as_str().unwrap().to_owned();
+    read_until(&mut stream, "event: people.pictures").await;
+    let served = server
+        .send(
+            browser("GET", &format!("/api/pictures/{alex}?v={version}"))
+                .header(header::COOKIE, &other),
+            Body::empty(),
+        )
+        .await;
+    assert_eq!(served.status(), StatusCode::OK);
+    assert_eq!(served.headers()[header::CONTENT_TYPE], "image/jpeg");
+    assert!(
+        served.headers()[header::CACHE_CONTROL]
+            .to_str()
+            .unwrap()
+            .contains("immutable")
+    );
+    let bytes = served.into_body().collect().await.unwrap().to_bytes();
+    assert_ne!(bytes.as_ref(), sent.as_slice());
+    assert!(!bytes.windows(5).any(|w| w == b"Phone"));
+    assert!(!bytes.windows(4).any(|w| w == b"Exif"));
+    let path = server._dir.path().join("served.jpg");
+    std::fs::write(&path, &bytes).unwrap();
+    let header = std::process::Command::new("vipsheader")
+        .arg(&path)
+        .output()
+        .unwrap();
+    assert!(
+        String::from_utf8_lossy(&header.stdout).contains("256x256"),
+        "{}",
+        String::from_utf8_lossy(&header.stdout)
+    );
+
+    // Things that aren't pictures, and names that aren't presets.
+    for (content_type, body) in [
+        ("image/png", Body::from("not a picture")),
+        ("application/json", json_body(json!({ "preset": "dragon" }))),
+        ("application/json", json_body(json!({ "color": "blue" }))),
+    ] {
+        let refused = server
+            .send(
+                upload("PUT", content_type).header(header::COOKIE, &cookie),
+                body,
+            )
+            .await;
+        assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+    }
+
+    let removed = server
+        .send(
+            browser("DELETE", "/api/account/picture").header(header::COOKIE, &cookie),
+            Body::empty(),
+        )
+        .await;
+    assert_eq!(removed.status(), StatusCode::NO_CONTENT);
+    read_until(&mut stream, "event: people.pictures").await;
+    assert_eq!(
+        json(server.send(list(), Body::empty()).await).await,
+        json!({})
+    );
+    let gone = server
+        .send(
+            browser("GET", &format!("/api/pictures/{alex}")).header(header::COOKIE, &cookie),
+            Body::empty(),
+        )
+        .await;
+    assert_eq!(gone.status(), StatusCode::NOT_FOUND);
+
+    for (method, path) in [
+        ("GET", "/api/pictures".to_owned()),
+        ("GET", format!("/api/pictures/{alex}")),
+        ("DELETE", "/api/account/picture".to_owned()),
+    ] {
+        let anonymous = server.send(browser(method, &path), Body::empty()).await;
+        assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED, "{path}");
+    }
 }

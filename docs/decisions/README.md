@@ -40,5 +40,6 @@ Each file in this folder records one significant decision about how Accordion is
 | [34](0034-importing-from-google-takeout.md) | Importing from Google Takeout | Accepted |
 | [35](0035-groups-and-shared-drives.md) | Groups and shared drives | Accepted |
 | [36](0036-styles-and-colors.md) | Styles and colors | Accepted |
+| [37](0037-profile-pictures.md) | Profile pictures | Accepted |
 
 To add a decision, copy the structure of an existing record, give it the next number, and add it to this table.

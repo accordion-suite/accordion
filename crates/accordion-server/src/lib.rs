@@ -18,6 +18,7 @@ pub mod network;
 mod oauth;
 mod origin;
 mod people;
+mod pictures;
 mod previews;
 pub mod remote;
 mod requests;
@@ -149,6 +150,7 @@ fn routes(state: AppState, site: &Site, mounted: &modules::Mounted) -> Router {
         .merge(device_setups::routes())
         .merge(directory::routes())
         .merge(groups::routes())
+        .merge(pictures::routes())
         .merge(welcome::routes())
         .merge(takeout::routes())
         .merge(web::routes(web_app_pages.into_iter()))
@@ -157,6 +159,7 @@ fn routes(state: AppState, site: &Site, mounted: &modules::Mounted) -> Router {
                 .merge(health::routes())
                 .merge(backups::routes())
                 .merge(people::routes())
+                .merge(pictures::admin_routes())
                 .merge(groups::admin_routes())
                 .merge(updates::routes())
                 .merge(connections::routes())
