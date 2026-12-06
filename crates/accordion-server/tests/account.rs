@@ -811,7 +811,7 @@ async fn an_app_signs_in_through_the_browser() {
 }
 
 #[tokio::test]
-async fn the_style_and_color_follow_the_account() {
+async fn the_style_color_and_vision_follow_the_account() {
     let server = start().await;
     let cookie = server.sign_in().await;
     let session = |cookie: &str| browser("GET", "/api/session").header(header::COOKIE, cookie);
@@ -819,7 +819,7 @@ async fn the_style_and_color_follow_the_account() {
     let before = json(server.send(session(&cookie), Body::empty()).await).await;
     assert_eq!(
         before["appearance"],
-        json!({ "style": "bubble", "color": "blue" })
+        json!({ "style": "bubble", "color": "blue", "vision": "standard" })
     );
 
     // Another browser hears about the change.
@@ -836,20 +836,20 @@ async fn the_style_and_color_follow_the_account() {
     let set = server
         .send(
             browser("PUT", "/api/account/appearance").header(header::COOKIE, &cookie),
-            json_body(json!({ "style": "slate", "color": "purple" })),
+            json_body(json!({ "style": "slate", "color": "purple", "vision": "friendly" })),
         )
         .await;
     assert_eq!(set.status(), StatusCode::OK);
     assert_eq!(
         json(set).await,
-        json!({ "style": "slate", "color": "purple" })
+        json!({ "style": "slate", "color": "purple", "vision": "friendly" })
     );
     read_until(&mut body, "event: account.appearance").await;
 
     let after = json(server.send(session(&other), Body::empty()).await).await;
     assert_eq!(
         after["appearance"],
-        json!({ "style": "slate", "color": "purple" })
+        json!({ "style": "slate", "color": "purple", "vision": "friendly" })
     );
     let read = json(
         server
@@ -860,11 +860,27 @@ async fn the_style_and_color_follow_the_account() {
             .await,
     )
     .await;
-    assert_eq!(read, json!({ "style": "slate", "color": "purple" }));
+    assert_eq!(
+        read,
+        json!({ "style": "slate", "color": "purple", "vision": "friendly" })
+    );
+
+    // A web app from before color vision leaves it out, which keeps it.
+    let older = server
+        .send(
+            browser("PUT", "/api/account/appearance").header(header::COOKIE, &cookie),
+            json_body(json!({ "style": "bubble", "color": "teal" })),
+        )
+        .await;
+    assert_eq!(
+        json(older).await,
+        json!({ "style": "bubble", "color": "teal", "vision": "friendly" })
+    );
 
     for wrong in [
         json!({ "style": "paper", "color": "blue" }),
         json!({ "style": "bubble", "color": "Blue" }),
+        json!({ "style": "bubble", "color": "blue", "vision": "sepia" }),
     ] {
         let refused = server
             .send(

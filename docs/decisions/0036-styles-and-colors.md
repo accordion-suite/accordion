@@ -91,7 +91,7 @@ Light or dark picks which version of the chosen style and color is shown. Every 
 
 ### Not affected
 
-- File-type icon colors, folder colors, and note colors.
+- File-type icon colors, folder colors, and note colors. Decision 38 adds color-blind friendly versions of these, chosen separately.
 - A document's page in Docs, which stays paper-white or the document's own dark colors.
 - The desktop app's window, which keeps its own **Light**/**Dark**/**Auto** switch for now. It could read the account's style and color later.
 

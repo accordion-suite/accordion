@@ -8,7 +8,7 @@
 
 use accordion_core::events::{Actor, Via};
 use accordion_core::identity::{
-    self, AppPassword, AppPasswordUse, Appearance, Client, Color, Session, Style,
+    self, AppPassword, AppPasswordUse, Appearance, Client, Color, Session, Style, Vision,
 };
 use accordion_core::live::Hint;
 use accordion_gateway::tunnel::{Key, PublicKey};
@@ -482,15 +482,16 @@ async fn rename(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// The live hint that a person's style or color changed, so their other
+/// The live hint that a person's style, color, or color vision changed, so their other
 /// tabs and devices draw in it without a reload.
 const APPEARANCE_HINT: &str = "account.appearance";
 
-/// A person's style and color, by name.
+/// A person's style, color, and color vision, by name.
 #[derive(Serialize)]
 pub(crate) struct AppearanceView {
     style: &'static str,
     color: &'static str,
+    vision: &'static str,
 }
 
 impl From<Appearance> for AppearanceView {
@@ -498,11 +499,13 @@ impl From<Appearance> for AppearanceView {
         Self {
             style: appearance.style.as_str(),
             color: appearance.color.as_str(),
+            vision: appearance.vision.as_str(),
         }
     }
 }
 
-/// `GET /api/account/appearance`: the signed-in user's style and color.
+/// `GET /api/account/appearance`: the signed-in user's style, color, and
+/// color vision.
 async fn appearance(
     State(state): State<AppState>,
     Authenticated(me): Authenticated,
@@ -514,10 +517,12 @@ async fn appearance(
 struct NewAppearance {
     style: String,
     color: String,
+    /// Left out by a web app from before decision 38, which keeps it as it was.
+    vision: Option<String>,
 }
 
-/// `PUT /api/account/appearance`: keeps the signed-in user's style and
-/// color, and tells their open tabs and devices.
+/// `PUT /api/account/appearance`: keeps the signed-in user's style, color,
+/// and color vision, and tells their open tabs and devices.
 async fn set_appearance(
     State(state): State<AppState>,
     Authenticated(me): Authenticated,
@@ -530,7 +535,20 @@ async fn set_appearance(
             "Choose a style and a color from the list.",
         ));
     };
-    let appearance = Appearance { style, color };
+    let vision = match request.vision.as_deref() {
+        None => state.identity.appearance(me.user.id).await?.vision,
+        Some(name) => Vision::parse(name).ok_or_else(|| {
+            ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "Choose a color vision from the list.",
+            )
+        })?,
+    };
+    let appearance = Appearance {
+        style,
+        color,
+        vision,
+    };
     state
         .identity
         .set_appearance(me.user.id, appearance)
