@@ -54,6 +54,8 @@ A dialog over the app the first time someone signs in, in three steps, each with
 2. **Make it yours:** **Light or dark** (this device), **Color**, and **Style** (the account), drawn at once behind the dialog.
 3. **Get the apps:** Windows, Mac, and the phone app, each in its own box. The box for the device the reader is on comes first, with the filled button. **Download** fetches the newest installer or disk image itself (see **Desktop downloads** below), or opens the desktop app's releases page until the server has found them. The phone app shows **Planned**, with the server's address to use in the meantime.
 
+The same boxes are on **Settings** > **Apps and devices**, in a **Get the apps** card above the one for adding the app with a code, so the downloads don't depend on the welcome.
+
 **Skip**, **Done**, and Escape all count as seen. A click outside doesn't close it, so a stray click doesn't lose it. **Show the welcome** in **Settings** > **Account** opens it again (not the account menu, since it's meant to be seen once). Its code and text load only when it shows.
 
 The owner sees it after setup too: **Open Riverside** on the wizard's last page signs into the app as a new account.
