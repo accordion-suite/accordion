@@ -157,6 +157,7 @@ fn routes(state: AppState, site: &Site, mounted: &modules::Mounted) -> Router {
         .merge(pictures::routes())
         .merge(welcome::routes())
         .merge(server_name::routes())
+        .merge(updates::app_routes())
         .merge(takeout::routes())
         .merge(web::routes(web_app_pages.into_iter()))
         .merge(

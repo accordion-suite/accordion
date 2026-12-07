@@ -9,7 +9,7 @@ use accordion_core::identity::{AuthMethod, Client, Identity, NewUser};
 use accordion_gateway::Peer;
 use accordion_server::health::Health;
 use accordion_server::network::AdminAccess;
-use accordion_server::updates::{UpdateSource, Updates};
+use accordion_server::updates::{DesktopSource, UpdateSource, Updates};
 use accordion_server::{AppState, Site, router};
 use accordion_types::Role;
 use accordion_update::PublicKey;
@@ -36,6 +36,8 @@ type ReleaseFiles = HashMap<String, Vec<u8>>;
 struct Releases {
     files: Arc<Mutex<HashMap<String, ReleaseFiles>>>,
     latest: Arc<Mutex<Option<String>>>,
+    /// The desktop app's releases, as GitHub's API lists them.
+    desktop: Arc<Mutex<Value>>,
 }
 
 impl Releases {
@@ -124,9 +126,16 @@ impl Releases {
                 None => StatusCode::NOT_FOUND.into_response(),
             }
         }
+        async fn desktop(State(releases): State<Releases>) -> Response {
+            match releases.desktop.lock().unwrap().clone() {
+                Value::Null => StatusCode::NOT_FOUND.into_response(),
+                list => axum::Json(list).into_response(),
+            }
+        }
         let app = Router::new()
             .route("/latest/download/{name}", get(latest))
             .route("/download/{tag}/{name}", get(file))
+            .route("/desktop/releases", get(desktop))
             .with_state(self);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -172,6 +181,10 @@ async fn open_updates(
             key: PublicKey(key.public_key().as_ref().try_into().unwrap()),
             allow_http: true,
             helper: data.path().join("helper"),
+            desktop: Some(DesktopSource {
+                releases: base.replace("/latest/download", "/desktop/releases"),
+                downloads: base.replace("/latest/download", "/desktop/download/"),
+            }),
         },
         installed.parse().unwrap(),
         data.path(),
@@ -409,6 +422,64 @@ async fn a_server_on_the_newest_version_is_up_to_date() {
     // Someone serving an old release can't make a newer server go back.
     let newer = start(&base, &key, "0.3.0-rc.1").await;
     assert_eq!(newer.check().await["waiting"], false);
+}
+
+#[tokio::test]
+async fn everyone_gets_the_desktop_apps_newest_downloads() {
+    let key = key_pair();
+    let releases = Releases::default();
+    let base = releases.clone().serve().await;
+    let downloads = base.replace("/latest/download", "/desktop/download");
+    let server = start(&base, &key, "0.1.0").await;
+
+    // Before a check, the welcome links to the releases page.
+    let (status, none) = server.send("GET", "/api/apps/desktop", &server.user).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(none, json!({"windows": null, "mac": null}));
+
+    // The desktop app's releases are all pre-releases for now.
+    *releases.desktop.lock().unwrap() = json!([
+        {
+            "tag_name": "v0.2.0",
+            "draft": false,
+            "prerelease": true,
+            "assets": [
+                {"name": "Accordion-windows-setup.exe", "browser_download_url": format!("{downloads}/v0.2.0/Accordion-windows-setup.exe")},
+                {"name": "Accordion-mac.dmg", "browser_download_url": format!("{downloads}/v0.2.0/Accordion-mac.dmg")},
+                {"name": "SHA256SUMS", "browser_download_url": format!("{downloads}/v0.2.0/SHA256SUMS")},
+            ],
+        },
+        {
+            "tag_name": "v0.1.0",
+            "draft": false,
+            "prerelease": true,
+            "assets": [
+                {"name": "Accordion_0.1.0_x64-setup.exe", "browser_download_url": format!("{downloads}/v0.1.0/Accordion_0.1.0_x64-setup.exe")},
+            ],
+        },
+    ]);
+    server.check().await;
+    let found = json!({
+        "windows": {"version": "0.2.0", "url": format!("{downloads}/v0.2.0/Accordion-windows-setup.exe")},
+        "mac": {"version": "0.2.0", "url": format!("{downloads}/v0.2.0/Accordion-mac.dmg")},
+    });
+    let (_, downloads_now) = server.send("GET", "/api/apps/desktop", &server.user).await;
+    assert_eq!(downloads_now, found);
+
+    // A list that's gone keeps the last downloads, and the update check
+    // still works.
+    *releases.desktop.lock().unwrap() = Value::Null;
+    let checked = server.check().await;
+    assert_eq!(checked["last_check"]["problem"], Value::Null, "{checked}");
+    let (_, kept) = server.send("GET", "/api/apps/desktop", &server.user).await;
+    assert_eq!(kept, found);
+
+    // And they're kept across a restart.
+    let reopened = open_updates(&server.data, &base, &key, "0.1.0").await;
+    assert_eq!(
+        serde_json::to_value(&reopened.status().borrow().desktop).unwrap(),
+        found
+    );
 }
 
 #[tokio::test]

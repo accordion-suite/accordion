@@ -16,6 +16,7 @@ use hyper::Uri;
 use serde::Deserialize;
 use tokio::sync::{Mutex, Notify, watch};
 
+use super::desktop::{self, DesktopDownloads, DesktopSource};
 use super::fetch::{Fetched, Fetcher};
 
 /// Where releases are, without the file name. GitHub sends this address to
@@ -109,6 +110,15 @@ const MIGRATIONS: &[Migration] = &[
             CHECK (check_on IN (0, 1));
         ",
     },
+    Migration {
+        version: 4,
+        name: "desktop app downloads",
+        sql: "
+        -- Where the desktop app's newest installer and disk image are, as
+        -- JSON, found with each check (decision 39).
+        ALTER TABLE update_state ADD COLUMN desktop_downloads TEXT;
+        ",
+    },
 ];
 
 /// Where to look for releases, and the key they must be signed with.
@@ -121,6 +131,8 @@ pub struct UpdateSource {
     pub allow_http: bool,
     /// The update helper, which only exists where the package installed it.
     pub helper: PathBuf,
+    /// Where the desktop app's releases are, or `None` to not look.
+    pub desktop: Option<DesktopSource>,
 }
 
 impl UpdateSource {
@@ -130,6 +142,7 @@ impl UpdateSource {
             key: release_key(),
             allow_http: false,
             helper: PathBuf::from(HELPER),
+            desktop: Some(DesktopSource::github()),
         }
     }
 
@@ -148,6 +161,8 @@ impl UpdateSource {
             }
             source.allow_http = url.starts_with("http://");
             source.base = url.to_owned();
+            // A test machine with its own releases doesn't reach GitHub.
+            source.desktop = None;
         }
         Ok(source)
     }
@@ -206,6 +221,8 @@ pub struct UpdateStatus {
     pub install_problem: Option<String>,
     /// What the helper did with each update, newest first.
     pub history: Vec<Report>,
+    /// Where to download the desktop app, as the last check found.
+    pub desktop: DesktopDownloads,
 }
 
 impl UpdateStatus {
@@ -368,6 +385,7 @@ struct Stored {
     automatic: bool,
     check_on: bool,
     installing: Option<Installing>,
+    desktop: DesktopDownloads,
 }
 
 pub(super) fn read_history(conn: &rusqlite::Connection) -> Result<Vec<Report>, rusqlite::Error> {
@@ -424,7 +442,7 @@ impl Updates {
                 let state = tx.query_row(
                     "SELECT check_minute, last_check_at, last_check_problem, newest_manifest,
                             newest_first_seen, automatic, requested_version, requested_at,
-                            check_on
+                            check_on, desktop_downloads
                      FROM update_state WHERE id = 1",
                     [],
                     |row| {
@@ -438,6 +456,11 @@ impl Updates {
                         let first_seen: Option<i64> = row.get(4)?;
                         let requested: Option<String> = row.get(6)?;
                         let requested_at: Option<i64> = row.get(7)?;
+                        // Unreadable, it's found again at the next check.
+                        let desktop: Option<String> = row.get(9)?;
+                        let desktop = desktop
+                            .and_then(|json| serde_json::from_str(&json).ok())
+                            .unwrap_or_default();
                         Ok(Stored {
                             check_minute: row.get(0)?,
                             last_check,
@@ -450,6 +473,7 @@ impl Updates {
                                     since: from_millis(at),
                                 }
                             }),
+                            desktop,
                         })
                     },
                 )?;
@@ -477,6 +501,7 @@ impl Updates {
             installing: state.installing,
             install_problem: None,
             history,
+            desktop: state.desktop,
         });
         let updates = Self {
             inner: Arc::new(Inner {
@@ -628,6 +653,9 @@ impl Updates {
         let found = self.fetch_newest(now).await;
         let previous = self.inner.status.borrow().newest.clone();
         let result = self.record(found, previous, now).await;
+        if result.is_ok() {
+            self.check_desktop().await;
+        }
         self.inner
             .status
             .send_modify(|status| status.checking = false);
@@ -704,6 +732,55 @@ impl Updates {
             }
         }
         Ok(result)
+    }
+
+    /// Finds the desktop app's newest downloads, and keeps them if they
+    /// changed. Not finding them only keeps the last ones: the welcome
+    /// falls back to the releases page, so it isn't a problem for the
+    /// update check or server health.
+    async fn check_desktop(&self) {
+        let Some(source) = &self.inner.source.desktop else {
+            return;
+        };
+        let found = match self
+            .inner
+            .fetcher
+            .get(&source.releases, desktop::LIST_LIMIT)
+            .await
+        {
+            Ok(Fetched::Found { body, .. }) => desktop::read(&body, &source.downloads),
+            Ok(Fetched::NotFound) => Err("GitHub has no list of the desktop app's releases".into()),
+            Err(err) => Err(err),
+        };
+        let found = match found {
+            Ok(found) => found,
+            Err(err) => {
+                tracing::warn!(%err, "couldn't find the desktop app's downloads");
+                return;
+            }
+        };
+        if self.inner.status.borrow().desktop == found {
+            return;
+        }
+        let json = serde_json::to_string(&found).expect("downloads always serialize");
+        let stored = self
+            .inner
+            .db
+            .write(move |tx| {
+                tx.execute(
+                    "UPDATE update_state SET desktop_downloads = ?1 WHERE id = 1",
+                    [json],
+                )
+                .map_err(Error::from)
+            })
+            .await;
+        if let Err(err) = stored {
+            tracing::error!(%err, "couldn't keep the desktop app's downloads");
+            return;
+        }
+        self.inner
+            .status
+            .send_modify(|status| status.desktop = found);
     }
 
     /// Downloads and checks the newest release's description. `None` means

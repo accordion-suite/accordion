@@ -122,6 +122,8 @@ The server ignores any version that isn't newer than the one installed, so someo
 
 The update check is a connection the admin can turn off. Decision 11 builds the Network page with this decision, and this is its first switch.
 
+Since December 8, 2026, each check also reads GitHub's list of the desktop app's releases from `api.github.com`, with the same user agent and nothing else, so the welcome's **Download** buttons fetch the newest installer and disk image ([decision 39](0039-server-name-and-welcome.md)). Not finding them doesn't count against the check. A test machine with `ACCORDION_UPDATE_URL` doesn't look.
+
 ### When updates install
 
 A new **Updates** admin page, which opens only from the home network, offers two choices:

@@ -5,6 +5,7 @@
 //! Like the other admin APIs, it answers only on the home network, and only
 //! for admins.
 
+mod desktop;
 pub(crate) mod fetch;
 mod install;
 mod service;
@@ -21,6 +22,7 @@ use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 
+pub use desktop::{DesktopDownloads, DesktopSource, Download};
 pub use service::{
     CheckResult, Error, Installing, Release, UpdateSource, UpdateStatus, Updates, WAIT,
 };
@@ -28,12 +30,34 @@ pub use service::{
 use crate::{AppState, log};
 use accordion_core::events::{Action, NewEvent};
 
+/// For anyone signed in, wherever they are: where to download the desktop
+/// app, for the welcome (decision 39).
+pub fn app_routes() -> Router<AppState> {
+    Router::new().route("/api/apps/desktop", get(desktop_downloads))
+}
+
+/// The admin routes, which answer only on the home network.
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/updates", get(status))
         .route("/api/updates/check", post(check))
         .route("/api/updates/install", post(install))
         .route("/api/updates/settings", put(settings))
+}
+
+/// `GET /api/apps/desktop`: the newest installer for Windows and disk image
+/// for macOS, each `null` until a check has found one.
+async fn desktop_downloads(
+    State(state): State<AppState>,
+    Authenticated(_): Authenticated,
+) -> Json<DesktopDownloads> {
+    Json(
+        state
+            .updates
+            .as_ref()
+            .map(|updates| updates.status().borrow().desktop.clone())
+            .unwrap_or_default(),
+    )
 }
 
 /// The update checker, for an admin. Anyone else gets `403 Forbidden`.

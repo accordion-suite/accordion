@@ -52,11 +52,19 @@ A dialog over the app the first time someone signs in, in three steps, each with
 
 1. **Welcome to Riverside, Sam:** the apps that are on (Drive, Docs, Notes), each with one line, and "Moving from Google? Import from Google Takeout" while Drive is on, which opens in a new tab so the welcome stays.
 2. **Make it yours:** **Light or dark** (this device), **Color**, and **Style** (the account), drawn at once behind the dialog.
-3. **Get the apps:** Windows, Mac, and the phone app, each in its own box. The box for the device the reader is on comes first, with the filled button. **Download** opens the desktop app's releases page, since the app is a pre-release and GitHub's latest-release link skips those. The phone app shows **Planned**, with the server's address to use in the meantime.
+3. **Get the apps:** Windows, Mac, and the phone app, each in its own box. The box for the device the reader is on comes first, with the filled button. **Download** fetches the newest installer or disk image itself (see **Desktop downloads** below), or opens the desktop app's releases page until the server has found them. The phone app shows **Planned**, with the server's address to use in the meantime.
 
 **Skip**, **Done**, and Escape all count as seen. A click outside doesn't close it, so a stray click doesn't lose it. **Show the welcome** in **Settings** > **Account** opens it again (not the account menu, since it's meant to be seen once). Its code and text load only when it shows.
 
 The owner sees it after setup too: **Open Riverside** on the wizard's last page signs into the app as a new account.
+
+### Desktop downloads
+
+GitHub's `releases/latest/download/` links skip pre-releases, and the desktop app's releases are pre-releases for now. So each update check also reads GitHub's list of the desktop app's releases (decision 12) and keeps the newest `-setup.exe` and `.dmg` links in `update_state` (updates migration 4). Each computer gets the newest full release that has a file for it, or the newest pre-release while there's none. Only links under the desktop repo's `releases/download/` are kept. Anyone signed in reads them at `GET /api/apps/desktop`, each `null` until found. With the update check off, the server doesn't look, and the buttons open the releases page.
+
+From December 8, 2026, the desktop release names its files `Accordion-windows-setup.exe` and `Accordion-mac.dmg`, without the version, so `releases/latest/download/` links will work once a release isn't a pre-release.
+
+A computer setup for someone else (decision 25) keeps linking to the releases page, since the admin making it doesn't say which computer it's for.
 
 ### The setup wizard
 
@@ -84,3 +92,4 @@ Built in one go on December 7, 2026: core (identity migration 14, `server_rename
 - A hint about **Open Anyway** under the Mac download, while the Mac app isn't notarized.
 - The phone app's box once the app exists.
 - The desktop app could show the server's name on each account.
+- Once a desktop release isn't a pre-release: link the welcome's buttons to `releases/latest/download/Accordion-windows-setup.exe` and `Accordion-mac.dmg`, and remove the lookup, its route, and its mention on the Network page. The `desktop_downloads` column stays, since migrations aren't undone.
