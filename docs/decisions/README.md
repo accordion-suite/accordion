@@ -8,7 +8,7 @@ Each file in this folder records one significant decision about how Accordion is
 | [2](0002-metadata-database.md) | Which database stores metadata | Accepted |
 | [3](0003-sessions-and-tokens.md) | How sign-in sessions and tokens work | Accepted |
 | [4](0004-encryption-at-rest.md) | How user data is encrypted at rest | Accepted |
-| [5](0005-server-name-and-certificates.md) | How the server gets its name and certificate | Accepted |
+| [5](0005-server-name-and-certificates.md) | How the server gets its name and certificate | Accepted. People see its name as the **address** since [39](0039-server-name-and-welcome.md) |
 | [6](0006-file-storage.md) | How file contents are stored on disk | Accepted |
 | [7](0007-module-interface.md) | How modules plug into the server | Accepted |
 | [8](0008-backups.md) | How backups work | Accepted |
@@ -42,5 +42,6 @@ Each file in this folder records one significant decision about how Accordion is
 | [36](0036-styles-and-colors.md) | Styles and colors | Accepted |
 | [37](0037-profile-pictures.md) | Profile pictures | Accepted |
 | [38](0038-color-vision.md) | Color vision | Accepted |
+| [39](0039-server-name-and-welcome.md) | The server's name and the welcome | Accepted |
 
 To add a decision, copy the structure of an existing record, give it the next number, and add it to this table.

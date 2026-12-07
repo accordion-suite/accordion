@@ -1,8 +1,8 @@
 /* The pages the server shows outside the web app: the setup wizard, the
-   owner step, the welcome page, and the page for a server without the web
-   app. They work before the web app is there, so they keep their own
-   styles, with the web app's colors and shapes so the two look alike.
-   Change the tokens together with accordion-web's app.css. */
+   owner step, the page for setting a password, and the pages for a server
+   without the web app. They work before the web app is there, so they keep
+   their own styles, with the web app's colors and shapes so the two look
+   alike. Change the tokens together with accordion-web's app.css. */
 
 :root {
   color-scheme: light dark;
@@ -15,9 +15,12 @@
   --accent: #1a5fb4;
   --accent-text: #ffffff;
   --accent-soft: #d6e4f8;
-  --selected: #dbe7f8;
+  --accent-ink: #0e3a73;
+  --selected: #eaf1fb;
   --error: #b3261e;
   --error-soft: #fbe3e1;
+  --warning: #7a4f00;
+  --warning-soft: #fbeccb;
   --focus: #1a5fb4;
   --ok: #1d6b38;
   --ok-soft: #dcf2e3;
@@ -35,9 +38,12 @@
     --accent: #8ab4f0;
     --accent-text: #0b1a2e;
     --accent-soft: #23385a;
-    --selected: #22344f;
+    --accent-ink: #d6e4f8;
+    --selected: #1d2b40;
     --error: #f2b8b5;
     --error-soft: #4a1f1c;
+    --warning: #f3c969;
+    --warning-soft: #3a2c0c;
     --focus: #8ab4f0;
     --ok: #9fdcb0;
     --ok-soft: #173523;
@@ -50,28 +56,56 @@
 }
 
 body {
-  display: grid;
-  place-items: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
   min-height: 100dvh;
   margin: 0;
-  padding: 24px 16px;
-  font: 15px/1.5 system-ui, sans-serif;
+  padding: 56px 16px;
+  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   color: var(--text);
   background: var(--page);
 }
 
+/* Accordion's icon and name above the card, or the server's name once it
+   has one. */
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: 18px;
+  font-weight: 500;
+}
+
+.brand img {
+  width: 32px;
+  height: 32px;
+}
+
 main {
   width: 100%;
-  max-width: 520px;
+  max-width: 560px;
   padding: 32px;
   background: var(--panel);
-  border-radius: 20px;
+  border-radius: 24px;
   box-shadow: var(--shadow);
 }
 
 @media (max-width: 480px) {
+  body {
+    padding: 32px 12px;
+  }
+
   main {
     padding: 24px 20px;
+  }
+
+  /* The dots get a line of their own, so the buttons stay together on
+     the right. */
+  .step-foot .dots {
+    flex-basis: 100%;
   }
 }
 
@@ -99,20 +133,11 @@ main > section > :last-child {
   white-space: nowrap;
 }
 
-/* What the page is for, such as "Set up Accordion", above each step's
-   title. */
-.eyebrow {
-  margin: 0 0 4px;
-  color: var(--muted);
-  font-size: 0.875rem;
-  font-weight: 600;
-}
-
 h1 {
   margin: 0 0 12px;
-  font-size: 1.5rem;
+  font-size: 28px;
   font-weight: 500;
-  line-height: 1.3;
+  line-height: 1.2;
 }
 
 /* Each step's title takes focus when the step opens, so screen readers
@@ -143,35 +168,102 @@ code {
   color: var(--muted);
 }
 
-/* Forms. */
+/* One step of the wizard: its count, title, and lead, then what it asks,
+   then its dots and buttons. */
+.step {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
 
-label {
-  display: block;
-  margin: 16px 0 4px;
+.step p,
+.step h1 {
+  margin: 0;
+}
+
+.step-head {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.step-count {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.step-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.lead {
+  color: var(--muted);
+}
+
+/* Fields. */
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+label,
+legend,
+.label {
+  font-size: 14px;
   font-weight: 600;
 }
 
-label + .hint {
-  margin: 0 0 6px;
-  font-size: 0.9rem;
+.field .hint,
+.small {
+  font-size: 13px;
 }
 
 input:not([type="radio"]),
 select {
   width: 100%;
-  padding: 10px 12px;
+  min-height: 48px;
+  padding: 0 16px;
   font: inherit;
   color: inherit;
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 12px;
 }
 
-/* The setup code, which is read off a screen and typed in. */
+input:not([type="radio"]):focus-visible {
+  outline: none;
+  border: 2px solid var(--accent);
+  padding: 0 15px;
+}
+
+/* Typed or pasted from somewhere else: the setup code, a path, a key. */
 input.code {
-  font-family: ui-monospace, monospace;
-  font-size: 1.15rem;
-  letter-spacing: 0.08em;
+  font-family: ui-monospace, "Cascadia Mono", Menlo, monospace;
+  letter-spacing: 0.06em;
+}
+
+input.large {
+  min-height: 52px;
+  font-size: 18px;
+}
+
+/* Two fields side by side, one above the other on a phone. */
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+@media (max-width: 520px) {
+  .pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 fieldset {
@@ -182,73 +274,188 @@ fieldset {
 }
 
 legend {
-  margin: 16px 0 4px;
+  margin-bottom: 8px;
   padding: 0;
-  font-weight: 600;
 }
 
-/* A choice among a few, such as where the backups are. The whole box is
-   the label, so it's a large target on a phone. */
-label.choice {
+.choices {
   display: flex;
-  gap: 12px;
-  align-items: flex-start;
-  margin: 8px 0;
-  padding: 12px 14px;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.choices.tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+/* A choice among a few. The whole box is the label, so it's a large
+   target on a phone. Its radio button is drawn, and the real one stays
+   for keyboards and screen readers. */
+label.choice {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 1px;
+  padding: 14px 16px;
   font-weight: normal;
   border: 1px solid var(--border);
   border-radius: 12px;
   cursor: pointer;
 }
 
+.tiles label.choice {
+  min-height: 52px;
+  padding: 0 16px;
+  font-size: 15px;
+  font-weight: 500;
+}
+
+label.choice:hover {
+  background: var(--surface);
+}
+
 label.choice:has(:checked) {
+  margin: 0;
   background: var(--selected);
-  border-color: var(--accent);
+  border: 2px solid var(--accent);
+}
+
+label.choice:has(:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
 }
 
 label.choice input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+}
+
+.radio {
   flex: none;
-  width: 18px;
-  height: 18px;
-  margin: 2px 0 0;
-  accent-color: var(--accent);
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--muted);
+  border-radius: 50%;
 }
 
-/* The two ways to start: a new server, or one restored from a backup. */
-.paths {
-  display: grid;
-  gap: 12px;
-  margin: 8px 0 0;
+label.choice:has(:checked) .radio {
+  border: 6px solid var(--accent);
 }
 
-button.path {
+.choice-text {
   display: flex;
+  flex: 1;
   flex-direction: column;
-  align-items: flex-start;
   gap: 2px;
-  width: 100%;
-  padding: 16px 18px;
-  color: var(--text);
-  font-weight: normal;
-  text-align: left;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 12px;
 }
 
-button.path:hover {
-  background: var(--surface);
-  border-color: var(--accent);
-}
-
-button.path strong {
-  color: var(--accent);
-  font-size: 1.05rem;
+.choice-text strong {
+  font-size: 15px;
   font-weight: 600;
 }
 
-button.path span {
+.choice-text span {
+  font-size: 14px;
   color: var(--muted);
+}
+
+/* The icon beside a large choice, such as a new server or a restore. */
+.tile-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  color: var(--muted);
+  background: var(--surface);
+  border-radius: 12px;
+}
+
+label.choice:has(:checked) .tile-icon {
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+}
+
+.tile-icon svg {
+  width: 24px;
+  height: 24px;
+}
+
+/* What the sign-in page will look like with the name being typed. */
+.preview {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  background: var(--page);
+  border-radius: 16px;
+}
+
+.preview-label {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.preview-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px;
+  background: var(--panel);
+  border-radius: 12px;
+}
+
+.preview-card strong {
+  font-size: 18px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.preview-card span {
+  height: 34px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+/* Says the page is on HTTPS, where the owner's password is safe to type. */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ok);
+  background: var(--ok-soft);
+  border-radius: 999px;
+}
+
+.chip svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* Something to read before going on, such as that a restore replaces
+   everything. */
+.note {
+  padding: 14px 16px;
+  font-size: 14px;
+  background: var(--page);
+  border-radius: 12px;
+}
+
+.note.warning {
+  color: var(--warning);
+  background: var(--warning-soft);
 }
 
 /* Buttons. */
@@ -259,9 +466,10 @@ a.button {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 10px 20px;
+  min-height: 44px;
+  padding: 0 24px;
   font: inherit;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--accent-text);
   background: var(--accent);
   border: 1px solid var(--accent);
@@ -272,13 +480,23 @@ a.button {
 
 button.secondary,
 a.button.secondary {
+  padding: 0 20px;
   color: var(--accent);
   background: transparent;
   border-color: var(--border);
 }
 
+/* Back, beside the way forward. */
+button.quiet {
+  padding: 0 20px;
+  color: var(--accent);
+  background: transparent;
+  border-color: transparent;
+}
+
 button.secondary:hover,
-a.button.secondary:hover {
+a.button.secondary:hover,
+button.quiet:hover {
   background: var(--surface);
 }
 
@@ -287,16 +505,43 @@ button:disabled {
   cursor: default;
 }
 
-/* A step's buttons: Back on the left, the way forward on the right. */
+/* A step's dots and buttons, the way forward on the right. */
+.step-foot,
 .actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  align-items: center;
+  gap: 12px;
+}
+
+.actions {
   margin-top: 24px;
 }
 
+.step .actions {
+  margin-top: 0;
+}
+
+.step-foot > :nth-child(2),
 .actions > :last-child {
   margin-left: auto;
+}
+
+.dots {
+  display: flex;
+  gap: 6px;
+}
+
+.dots span {
+  width: 8px;
+  height: 8px;
+  background: var(--border);
+  border-radius: 999px;
+}
+
+.dots span.on {
+  width: 20px;
+  background: var(--accent);
 }
 
 /* Something to copy, such as the restore step's SSH key, with its Copy
@@ -306,10 +551,9 @@ button:disabled {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
-  margin: 12px 0;
   padding: 12px 16px;
   background: var(--surface);
-  border-radius: 8px;
+  border-radius: 12px;
 }
 
 .secret code {
@@ -324,8 +568,15 @@ button:disabled {
   display: flex;
   gap: 12px;
   align-items: center;
-  margin: 0 0 16px;
+  padding: 16px;
   color: var(--muted);
+  background: var(--page);
+  border-radius: 12px;
+}
+
+.waiting strong {
+  color: var(--text);
+  overflow-wrap: anywhere;
 }
 
 .spinner {
@@ -350,35 +601,68 @@ button:disabled {
   }
 }
 
-progress {
-  width: 100%;
+.bar {
   height: 10px;
-  margin: 4px 0 8px;
-  accent-color: var(--accent);
+  overflow: hidden;
+  background: var(--surface);
+  border-radius: 999px;
 }
 
-/* The check mark at the end of a step that's done. */
+.bar > span {
+  display: block;
+  width: 0;
+  height: 100%;
+  background: var(--accent);
+  border-radius: 999px;
+  transition: width 0.4s;
+}
+
+/* The last page of a path: a check mark, centered. */
+.done {
+  align-items: center;
+  text-align: center;
+}
+
+.done .step-head {
+  align-items: center;
+}
+
+.done .actions {
+  justify-content: center;
+}
+
+.done .actions > :last-child {
+  margin-left: 0;
+}
+
 .done-mark {
   display: grid;
   place-items: center;
-  width: 48px;
-  height: 48px;
+  width: 64px;
+  height: 64px;
   margin: 0 0 16px;
   color: var(--ok);
   background: var(--ok-soft);
   border-radius: 50%;
 }
 
+.step .done-mark {
+  margin: 0;
+}
+
 .done-mark svg {
-  width: 26px;
-  height: 26px;
+  width: 32px;
+  height: 32px;
 }
 
 .error {
-  margin: 20px 0 0;
   padding: 10px 14px;
   color: var(--error);
   font-weight: 500;
   background: var(--error-soft);
-  border-radius: 8px;
+  border-radius: 12px;
+}
+
+main > .error {
+  margin: 20px 0 0;
 }

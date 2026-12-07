@@ -30,6 +30,7 @@ use accordion_server::health::{Health, NameHealth, TranscriptHealth};
 use accordion_server::link_sharing::{self, LinkSharing, Site as LinkSite};
 use accordion_server::network::AdminAccess;
 use accordion_server::remote::{RemoteAccess, Site as RemoteSite};
+use accordion_server::server_name::ServerNames;
 use accordion_server::setup::{self, SETUP_CODE_FILE, Setup, SetupOptions};
 use accordion_server::transcripts as transcripts_setup;
 use accordion_server::updates::{UpdateSource, Updates};
@@ -229,6 +230,7 @@ async fn serve() -> Result<Served, Box<dyn Error>> {
     let switches = Switches::open(db.clone()).await?;
     let remote = RemoteAccess::open(db.clone(), identity.clone()).await?;
     let link_sharing = LinkSharing::open(db.clone()).await?;
+    let server_names = ServerNames::open(db.clone()).await?;
     // Workers run in a sandbox that this program sets up (decision 14),
     // through the worker service when there is one (decision 29).
     let workers = workers(&data_dir)?;
@@ -396,6 +398,7 @@ async fn serve() -> Result<Served, Box<dyn Error>> {
                 link_sharing: Some(link_sharing),
                 thumbnails: Some(thumbnails.clone()),
                 takeout: Some(imports),
+                server_name: Some(server_names),
             },
             until_stopped,
         )
@@ -422,6 +425,7 @@ async fn serve() -> Result<Served, Box<dyn Error>> {
             open_window: setup_window()?,
             address,
             backup: Some(backup.clone()),
+            server_names: server_names.clone(),
         })?)
     };
     let local_name_on = local_name_on()?;
@@ -442,6 +446,7 @@ async fn serve() -> Result<Served, Box<dyn Error>> {
         link_sharing: Some(link_sharing),
         thumbnails: Some(thumbnails),
         takeout: Some(imports),
+        server_name: Some(server_names.clone()),
     };
 
     let local_name = if local_name_on {

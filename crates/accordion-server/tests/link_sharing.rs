@@ -99,6 +99,7 @@ async fn start() -> Server {
             link_sharing: Some(sharing.clone()),
             thumbnails: None,
             takeout: None,
+            server_name: None,
             web: None,
         },
         &Site::Unnamed,

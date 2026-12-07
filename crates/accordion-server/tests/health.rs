@@ -89,6 +89,7 @@ async fn start_with(
             link_sharing: None,
             thumbnails: None,
             takeout: None,
+            server_name: None,
             web: None,
         },
         &Site::named(HOST.parse().unwrap(), 443),

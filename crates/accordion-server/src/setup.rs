@@ -1,19 +1,22 @@
 //! The setup wizard (decision 5 in `docs/decisions`).
 //!
-//! A new server has no name and no owner. The wizard runs on plain HTTP at
-//! `http://accordion.local`. It answers only requests from the home network,
-//! and it needs the setup code before it changes anything. It asks for the
-//! server's name and DNS token, and gets the certificate. Then it hands off to
-//! `https://<name>/setup`, where the owner creates their account, so the
-//! owner's password never crosses plain HTTP.
+//! A new server has no address and no owner. The wizard runs on plain HTTP
+//! at `http://accordion.local`. It answers only requests from the home
+//! network, and it needs the setup code before it changes anything. It asks
+//! for the server's name, such as "Riverside" (decision 39), then its
+//! address and DNS token, and gets the certificate. Then it hands off to
+//! `https://<address>/setup`, where the owner creates their account, so the
+//! owner's password never crosses plain HTTP. Each of these is a page of its
+//! own in the wizard.
 //!
 //! An appliance with no screen has nowhere to show the code. When the admin
 //! turns on the setup window, the server accepts one claim without the code
 //! for 30 minutes after it starts.
 //!
-//! Instead of a name, the wizard can restore a backup (decision 8). It
-//! brings back the owner, the name, and everything else, so once the restore
-//! is done, the server starts again with the restored data and setup is over.
+//! Instead of a name and address, the wizard can restore a backup (decision
+//! 8). It brings back the owner, the name, the address, and everything
+//! else, so once the restore is done, the server starts again with the
+//! restored data and setup is over.
 
 use std::collections::HashMap;
 use std::io;
@@ -46,6 +49,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 
 use crate::backups::{PlaceRequest, SshKeyView};
+use crate::server_name::{self, ServerNames};
 use crate::session::SessionResponse;
 use crate::{AppState, device, network, origin};
 
@@ -76,6 +80,7 @@ pub struct Setup {
     https_port: u16,
     address: Option<AddressSource>,
     backup: Option<Backup>,
+    server_names: ServerNames,
     state: Mutex<Inner>,
     named: watch::Sender<Option<Settings>>,
     restored: watch::Sender<bool>,
@@ -93,6 +98,8 @@ pub struct SetupOptions {
     pub address: Option<AddressSource>,
     /// For restoring a backup instead of setting up from scratch.
     pub backup: Option<Backup>,
+    /// Where the server's name is kept, which the wizard asks for first.
+    pub server_names: ServerNames,
 }
 
 #[derive(Default)]
@@ -111,7 +118,7 @@ struct Inner {
     origin: Option<String>,
 }
 
-/// How the name step is going.
+/// How the address step is going.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum Progress {
@@ -176,6 +183,7 @@ impl Setup {
             https_port: options.https_port,
             address: options.address,
             backup: options.backup,
+            server_names: options.server_names,
             state: Mutex::new(state),
             named,
             restored: watch::Sender::new(false),
@@ -199,8 +207,9 @@ impl Setup {
         self.lock().window_open()
     }
 
-    /// Tells the wizard the server already has a name, so it hands off to
-    /// HTTPS, such as after a restart between the name and owner steps.
+    /// Tells the wizard the server already has an address, so it hands off
+    /// to HTTPS, such as after a restart between the address and owner
+    /// steps.
     pub fn set_origin(&self, origin: String) {
         self.lock().origin = Some(origin);
     }
@@ -290,7 +299,7 @@ impl Setup {
                 Progress::Done { .. } => {
                     return Err(ApiError::new(
                         StatusCode::CONFLICT,
-                        "The server already has a name. Continue to the next step.",
+                        "The server already has its address. Continue to the next step.",
                     ));
                 }
                 Progress::NotStarted | Progress::Failed { .. } => {}
@@ -385,8 +394,8 @@ impl Setup {
             ) {
                 return Err(ApiError::new(
                     StatusCode::CONFLICT,
-                    "This server already has a name, so it can't restore a backup. Continue setting \
-                     it up instead.",
+                    "This server already has an address, so it can't restore a backup. Continue \
+                     setting it up instead.",
                 ));
             }
             state.restore = RestoreProgress::Working { percent: 0 };
@@ -626,7 +635,8 @@ pub fn wizard_router(setup: Arc<Setup>) -> Router {
         )
         .route("/api/setup", get(wizard_status))
         .route("/api/setup/claim", post(claim))
-        .route("/api/setup/name", post(set_name))
+        .route("/api/setup/server-name", post(set_server_name))
+        .route("/api/setup/address", post(set_address))
         .route("/api/setup/restore/find", post(find_backups))
         .route("/api/setup/restore/ssh-key", get(restore_ssh_key))
         .route("/api/setup/restore", post(restore))
@@ -709,16 +719,28 @@ struct WizardStatus {
     progress: Option<Progress>,
     #[serde(skip_serializing_if = "Option::is_none")]
     restore: Option<RestoreProgress>,
+    /// The name chosen so far, so going back to that page shows it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    server_name: Option<String>,
 }
 
 /// `GET /api/setup`: whether the code is needed, and for whoever claimed
-/// the wizard, how the name step is going.
+/// the wizard, the name so far and how the address step is going.
 async fn wizard_status(State(setup): State<Arc<Setup>>, headers: HeaderMap) -> Json<WizardStatus> {
     let claimed = setup.check_claim(&headers).is_ok();
+    let server_name = if claimed {
+        setup.server_names.get().await.unwrap_or_else(|err| {
+            tracing::warn!(%err, "couldn't read the server's name");
+            None
+        })
+    } else {
+        None
+    };
     Json(WizardStatus {
         code_needed: !setup.window_open(),
         progress: claimed.then(|| setup.progress()),
         restore: claimed.then(|| setup.lock().restore.clone()),
+        server_name,
     })
 }
 
@@ -742,21 +764,45 @@ async fn claim(
 }
 
 #[derive(Deserialize)]
-struct NameRequest {
+struct ServerNameRequest {
     name: String,
+}
+
+/// `POST /api/setup/server-name`: keeps the server's name, such as
+/// "Riverside". A restored backup brings its own, so this is for a new
+/// server.
+async fn set_server_name(
+    State(setup): State<Arc<Setup>>,
+    headers: HeaderMap,
+    Json(request): Json<ServerNameRequest>,
+) -> Result<StatusCode, ApiError> {
+    setup.check_claim(&headers)?;
+    let name = server_name::check(&request.name)?;
+    check_not_restoring(&setup.lock())?;
+    setup.server_names.set(name).await.map_err(|err| {
+        tracing::error!(%err, "couldn't save the server's name");
+        ApiError::server_problem()
+    })?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct AddressRequest {
+    address: String,
     provider: String,
     token: String,
 }
 
-/// `POST /api/setup/name`: sets the name and starts getting the certificate.
-async fn set_name(
+/// `POST /api/setup/address`: sets the address and starts getting the
+/// certificate.
+async fn set_address(
     State(setup): State<Arc<Setup>>,
     headers: HeaderMap,
-    Json(request): Json<NameRequest>,
+    Json(request): Json<AddressRequest>,
 ) -> Result<StatusCode, ApiError> {
     setup.check_claim(&headers)?;
     let name: ServerName = request
-        .name
+        .address
         .trim()
         .parse()
         .map_err(|err| ApiError::new(StatusCode::BAD_REQUEST, format!("{err}")))?;
@@ -880,6 +926,8 @@ async fn restore(
 struct OwnerStatus {
     owner_needed: bool,
     code_needed: bool,
+    /// The name chosen on the wizard's first pages, which this page shows.
+    server_name: Option<String>,
 }
 
 /// `GET /api/setup` on HTTPS: whether the owner step is still open.
@@ -894,6 +942,7 @@ async fn owner_status(State(state): State<AppState>) -> Result<Json<OwnerStatus>
             .setup
             .as_ref()
             .is_none_or(|setup| !setup.window_open()),
+        server_name: crate::server_name::name_of(&state).await,
     }))
 }
 
@@ -968,8 +1017,14 @@ async fn create_owner(
 mod tests {
     use super::*;
 
-    fn setup(open_window: bool) -> (tempfile::TempDir, Arc<Setup>) {
+    async fn names(dir: &Path) -> ServerNames {
+        let db = accordion_core::db::Database::open(&dir.join("accordion.db")).unwrap();
+        ServerNames::open(db).await.unwrap()
+    }
+
+    async fn setup(open_window: bool) -> (tempfile::TempDir, Arc<Setup>) {
         let dir = tempfile::tempdir().unwrap();
+        let server_names = names(dir.path()).await;
         let (setup, _) = Setup::start(SetupOptions {
             data_dir: dir.path().to_owned(),
             gateway_dir: dir.path().join("gateway"),
@@ -978,6 +1033,7 @@ mod tests {
             open_window,
             address: None,
             backup: None,
+            server_names,
         })
         .unwrap();
         (dir, setup)
@@ -993,9 +1049,9 @@ mod tests {
         assert_ne!(new_code(), new_code());
     }
 
-    #[test]
-    fn keeps_the_code_across_restarts_in_a_private_file() {
-        let (dir, first) = setup(false);
+    #[tokio::test]
+    async fn keeps_the_code_across_restarts_in_a_private_file() {
+        let (dir, first) = setup(false).await;
         let path = dir.path().join(SETUP_CODE_FILE);
         #[cfg(unix)]
         {
@@ -1011,6 +1067,7 @@ mod tests {
             open_window: false,
             address: None,
             backup: None,
+            server_names: names(dir.path()).await,
         })
         .unwrap();
         assert_eq!(first.code, second.code);
@@ -1020,17 +1077,17 @@ mod tests {
         assert!(!path.exists());
     }
 
-    #[test]
-    fn accepts_the_code_however_its_typed() {
-        let (_dir, setup) = setup(false);
+    #[tokio::test]
+    async fn accepts_the_code_however_its_typed() {
+        let (_dir, setup) = setup(false).await;
         let typed = format!(" {} ", setup.display_code().to_uppercase());
         assert!(setup.claim(Some(&typed)).is_ok());
         assert!(setup.claim(None).is_err());
     }
 
-    #[test]
-    fn pauses_after_too_many_wrong_codes() {
-        let (_dir, setup) = setup(false);
+    #[tokio::test]
+    async fn pauses_after_too_many_wrong_codes() {
+        let (_dir, setup) = setup(false).await;
         let wrong = if setup.code == "aaaaaaaaaa" {
             "bbbbbbbbbb"
         } else {
@@ -1045,18 +1102,18 @@ mod tests {
         assert_eq!(err.status(), StatusCode::TOO_MANY_REQUESTS);
     }
 
-    #[test]
-    fn the_window_lets_in_one_person_without_the_code() {
-        let (_dir, setup) = setup(true);
+    #[tokio::test]
+    async fn the_window_lets_in_one_person_without_the_code() {
+        let (_dir, setup) = setup(true).await;
         assert!(setup.window_open());
         assert!(setup.claim(None).is_ok());
         assert!(!setup.window_open());
         assert!(setup.claim(None).is_err());
     }
 
-    #[test]
-    fn the_owner_step_needs_the_handoff_or_the_code() {
-        let (_dir, setup) = setup(false);
+    #[tokio::test]
+    async fn the_owner_step_needs_the_handoff_or_the_code() {
+        let (_dir, setup) = setup(false).await;
         setup.add_handoff("handoff");
         assert!(setup.check_owner_step(Some("handoff"), None).is_ok());
         assert!(setup.check_owner_step(Some("other"), None).is_err());
@@ -1067,8 +1124,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn answers_only_wizard_host_names() {
+    #[tokio::test]
+    async fn answers_only_wizard_host_names() {
         for host in [
             "accordion.local",
             "ACCORDION.LOCAL.",

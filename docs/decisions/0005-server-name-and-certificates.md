@@ -1,6 +1,6 @@
 # 5. How the server gets its name and certificate
 
-- **Status:** Accepted
+- **Status:** Accepted. Since [decision 39](0039-server-name-and-welcome.md), people see this name as the server's **address**, and "server name" means the name people see, such as Riverside.
 - **Date:** October 18, 2026
 
 ## Context

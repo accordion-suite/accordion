@@ -35,6 +35,11 @@ pub struct SessionResponse {
     modules: Vec<&'static str>,
     /// The style and color the app draws in (decision 36).
     appearance: AppearanceView,
+    /// The server's name (decision 39), or `None` for one that hasn't been
+    /// named, which the app shows as "Accordion".
+    server_name: Option<String>,
+    /// Whether to show the welcome, which each person sees once.
+    welcome: bool,
 }
 
 #[derive(Serialize)]
@@ -72,7 +77,14 @@ impl SessionResponse {
                 tracing::warn!(%err, user = %user.id, "couldn't read the style and color");
                 Appearance::default()
             });
+        // Leaving the welcome out beats failing to sign in.
+        let welcome = !state.identity.welcomed(user.id).await.unwrap_or_else(|err| {
+            tracing::warn!(%err, user = %user.id, "couldn't read whether they've seen the welcome");
+            true
+        });
         Self {
+            server_name: crate::server_name::name_of(state).await,
+            welcome,
             admin_pages,
             appearance: appearance.into(),
             modules: state.modules.mounted().in_web_app(),

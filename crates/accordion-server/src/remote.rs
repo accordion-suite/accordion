@@ -771,6 +771,8 @@ fn setup_reaches(method: &Method, path: &str) -> bool {
         }
         APPROVE_PATH => method == Method::POST,
         "/api/oauth/check" => page,
+        // The server's name, which the sign-in and welcome pages show.
+        "/api/server" => page,
         _ => false,
     }
 }

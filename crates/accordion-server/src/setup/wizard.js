@@ -15,29 +15,60 @@ function saveToken(value) {
 
 let memoryToken = token();
 
-// What the admin chose after claiming: "name" for a new server, or
-// "restore". Until then, the wizard asks.
-let choice = null;
+// The path the admin chose after claiming: "new" or "restore". A new
+// server has six steps, the sixth on the secure page; a restore has seven.
+let path = "new";
 
-const STEPS = ["claim", "start", "restore", "choose", "restoring", "restored", "name", "working", "done"];
+const STEPS = [
+  "claim", "start",
+  "name", "address", "connect", "working", "done",
+  "where", "place", "key", "choose", "restoring", "restored",
+];
+
+const PROVIDERS = { desec: "deSEC", cloudflare: "Cloudflare" };
+
+function current() {
+  return STEPS.map($).find((step) => !step.hidden);
+}
 
 function show(id) {
   const step = $(id);
   if (!step.hidden) return;
-  for (const section of STEPS) {
-    $(section).hidden = section !== id;
+  for (const other of STEPS) {
+    $(other).hidden = other !== id;
   }
+  placeOnPath(step);
   placeError();
   // Screen readers start reading the new step from its title.
   step.querySelector("h1").focus();
 }
 
+// Fills in "Step 3 of 6" and the dots, which depend on the path.
+function placeOnPath(step) {
+  const number = Number(step.dataset.step);
+  if (!number) return;
+  const total = path === "restore" ? 7 : 6;
+  step.querySelector(".step-count").textContent = `Step ${number} of ${total}`;
+  const dots = step.querySelector(".dots");
+  dots.replaceChildren(...Array.from({ length: total }, (_, index) => {
+    const dot = document.createElement("span");
+    if (index + 1 === number) dot.className = "on";
+    return dot;
+  }));
+}
+
 // The error sits above the step's buttons, where the reader is looking.
 function placeError() {
-  const step = STEPS.map($).find((section) => !section.hidden);
-  const actions = step && step.querySelector(".actions");
-  if (actions) actions.before($("error"));
+  const step = current();
+  const foot = step && step.querySelector(".step-foot, .actions");
+  if (foot) foot.before($("error"));
   else if (step) step.append($("error"));
+}
+
+function showError(message) {
+  placeError();
+  $("error").textContent = message;
+  $("error").hidden = !message;
 }
 
 // Such as "October 22, 2026 at 3:04 AM", in the reader's time zone.
@@ -57,18 +88,12 @@ function size(bytes) {
   return unit === 0 ? `${value} bytes` : `${value.toFixed(1)} ${units[unit]}`;
 }
 
-function showError(message) {
-  placeError();
-  $("error").textContent = message;
-  $("error").hidden = !message;
-}
-
-async function api(method, path, body) {
+async function api(method, url, body) {
   const headers = { "Content-Type": "application/json" };
   if (memoryToken) headers.Authorization = `Bearer ${memoryToken}`;
   let response;
   try {
-    response = await fetch(path, { method, headers, body: body && JSON.stringify(body) });
+    response = await fetch(url, { method, headers, body: body && JSON.stringify(body) });
   } catch {
     throw new Error("Accordion didn't respond. Check that the server is on, then try again.");
   }
@@ -79,36 +104,81 @@ async function api(method, path, body) {
   return data;
 }
 
+// Forgets the claim once it's expired, so a reload asks for the code again.
+function forgetExpired(error) {
+  if (error.message.startsWith("This setup page has expired")) {
+    saveToken("");
+  }
+}
+
+// Runs a step's request with its button turned off, and shows what went
+// wrong on the step.
+async function busy(event, work) {
+  event.preventDefault();
+  showError("");
+  const button = event.submitter;
+  if (button) button.disabled = true;
+  try {
+    await work();
+  } catch (error) {
+    forgetExpired(error);
+    showError(error.message);
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
+// The server's name, in the preview and wherever a step mentions it.
+function showServerName() {
+  const name = $("server-name").value.trim();
+  $("name-preview").textContent = `Sign in to ${name || "Accordion"}`;
+  for (const place of document.querySelectorAll(".server-name")) {
+    place.textContent = name || "the server";
+  }
+}
+
+function showAddress() {
+  const address = $("server-address").value.trim();
+  const provider = PROVIDERS[document.querySelector("input[name=provider]:checked").value];
+  for (const place of document.querySelectorAll(".address-name")) place.textContent = address;
+  for (const place of document.querySelectorAll(".provider-name")) place.textContent = provider;
+}
+
 function showProgress(progress) {
   switch (progress.state) {
     case "working":
-      $("working-name").textContent = progress.name;
+      $("server-address").value ||= progress.name;
+      showAddress();
       show("working");
       setTimeout(refresh, 3000);
       break;
     case "done":
       $("done-link").href = progress.url;
       show("done");
-      // Give the name's new DNS record a moment, then move on.
+      // Give the address's new DNS record a moment, then move on.
       setTimeout(() => { window.location.href = progress.url; }, 2000);
       break;
     case "failed":
+      show("connect");
       showError(progress.error);
-      show("name");
       break;
     default:
-      show(choice || "start");
+      show("start");
   }
 }
 
 function showRestore(restore) {
   switch (restore.state) {
-    case "working":
-      $("restore-progress").value = restore.percent;
-      $("restore-percent").textContent = `${restore.percent}% done`;
+    case "working": {
+      path = "restore";
+      const bar = $("restore-progress");
+      bar.firstElementChild.style.width = `${restore.percent}%`;
+      bar.setAttribute("aria-valuenow", String(restore.percent));
+      $("restore-percent").textContent = `${restore.percent}%`;
       show("restoring");
       setTimeout(refresh, 2000);
       break;
+    }
     case "done":
       $("restored-named").hidden = !restore.url;
       $("restored-unnamed").hidden = Boolean(restore.url);
@@ -120,8 +190,9 @@ function showRestore(restore) {
       }
       break;
     case "failed":
+      path = "restore";
+      show("key");
       showError(restore.error);
-      show("restore");
       break;
   }
 }
@@ -137,8 +208,20 @@ function showSnapshots(snapshots) {
     radio.name = "snapshot";
     radio.value = snapshot.id;
     radio.checked = index === 0;
-    const text = snapshot.size == null ? when(snapshot.time) : `${when(snapshot.time)}, ${size(snapshot.size)}`;
-    label.append(radio, text);
+    const dot = document.createElement("span");
+    dot.className = "radio";
+    dot.setAttribute("aria-hidden", "true");
+    const text = document.createElement("span");
+    text.className = "choice-text";
+    const title = document.createElement("strong");
+    title.textContent = when(snapshot.time);
+    text.append(title);
+    if (snapshot.size != null) {
+      const detail = document.createElement("span");
+      detail.textContent = size(snapshot.size);
+      text.append(detail);
+    }
+    label.append(radio, dot, text);
     list.append(label);
   });
   show("choose");
@@ -147,8 +230,12 @@ function showSnapshots(snapshots) {
 async function refresh() {
   try {
     const status = await api("GET", "/api/setup");
+    if (status.server_name && !$("server-name").value) {
+      $("server-name").value = status.server_name;
+      showServerName();
+    }
     if (status.restore && status.restore.state !== "not_started"
-        && !(status.restore.state === "failed" && choice !== "restore")) {
+        && !(status.restore.state === "failed" && path !== "restore")) {
       showRestore(status.restore);
       return;
     }
@@ -166,74 +253,82 @@ async function refresh() {
   }
 }
 
-$("claim").addEventListener("submit", async (event) => {
+$("claim").addEventListener("submit", (event) => busy(event, async () => {
+  const { token: claimed } = await api("POST", "/api/setup/claim", { code: $("code").value });
+  saveToken(claimed);
+  await refresh();
+}));
+
+$("start").addEventListener("submit", (event) => {
   event.preventDefault();
   showError("");
-  try {
-    const { token: claimed } = await api("POST", "/api/setup/claim", { code: $("code").value });
-    saveToken(claimed);
-    await refresh();
-  } catch (error) {
-    showError(error.message);
-  }
+  path = document.querySelector("input[name=start]:checked").value;
+  show(path === "restore" ? "where" : "name");
 });
 
-// Forgets the claim once it's expired, so a reload asks for the code again.
-function forgetExpired(error) {
-  if (error.message.startsWith("This setup page has expired")) {
-    saveToken("");
-  }
+// Back goes to the step the button names, without asking the server.
+for (const button of document.querySelectorAll("[data-back]")) {
+  button.addEventListener("click", () => {
+    showError("");
+    show(button.dataset.back);
+  });
 }
 
-$("choose-new").addEventListener("click", () => {
-  choice = "name";
+// A new server.
+
+$("server-name").addEventListener("input", showServerName);
+
+$("name").addEventListener("submit", (event) => busy(event, async () => {
+  await api("POST", "/api/setup/server-name", { name: $("server-name").value });
+  showServerName();
+  show("address");
+}));
+
+$("address").addEventListener("submit", (event) => {
+  event.preventDefault();
   showError("");
-  show("name");
+  showAddress();
+  show("connect");
 });
 
-$("choose-restore").addEventListener("click", () => {
-  choice = "restore";
-  showError("");
-  show("restore");
-});
+$("connect").addEventListener("submit", (event) => busy(event, async () => {
+  await api("POST", "/api/setup/address", {
+    address: $("server-address").value,
+    provider: document.querySelector("input[name=provider]:checked").value,
+    token: $("token").value,
+  });
+  $("token").value = "";
+  await refresh();
+}));
 
-$("name-back").addEventListener("click", () => {
-  choice = null;
-  showError("");
-  show("start");
-});
+// Restoring from a backup.
 
-$("restore-back").addEventListener("click", () => {
-  choice = null;
-  showError("");
-  show("start");
-});
+const PLACES = {
+  folder: ["Find the backup folder", "The folder you chose when you set up backups."],
+  s3: ["Connect to the bucket", "Your storage provider shows these details."],
+  sftp: ["Connect to the other computer", "This server has a new key, because the old one is inside the backup."],
+  rest: ["Connect to the REST server", "Use the address you gave when you set up backups."],
+};
 
-$("choose-back").addEventListener("click", () => {
-  showError("");
-  show("restore");
-});
+function restoreKind() {
+  return document.querySelector("input[name=restore-kind]:checked").value;
+}
 
 // Shows the fields for where the backups are. Turning the others off keeps
 // their empty, required fields from blocking the form.
-for (const radio of document.querySelectorAll("input[name=restore-kind]")) {
-  radio.addEventListener("change", async () => {
-    for (const kind of ["folder", "s3", "sftp", "rest"]) {
-      const fields = $(`restore-${kind}`);
-      fields.hidden = fields.disabled = kind !== radio.value;
-    }
-    if (radio.value === "sftp" && !$("restore-ssh-key").textContent) {
-      showError("");
-      try {
-        const { public_key } = await api("GET", "/api/setup/restore/ssh-key");
-        $("restore-ssh-key").textContent = public_key;
-      } catch (error) {
-        forgetExpired(error);
-        showError(error.message);
-      }
-    }
-  });
-}
+$("where").addEventListener("submit", (event) => busy(event, async () => {
+  const kind = restoreKind();
+  for (const other of Object.keys(PLACES)) {
+    const fields = $(`restore-${other}`);
+    fields.hidden = fields.disabled = other !== kind;
+  }
+  [$("place-title").textContent, $("place-lead").textContent] = PLACES[kind];
+  show("place");
+  if (kind === "sftp" && !$("restore-ssh-key").textContent) {
+    const { public_key } = await api("GET", "/api/setup/restore/ssh-key");
+    $("restore-ssh-key").textContent = public_key;
+  }
+}));
 
 $("restore-copy-key").addEventListener("click", async () => {
   try {
@@ -250,9 +345,15 @@ $("restore-copy-key").addEventListener("click", async () => {
   }
 });
 
+$("place").addEventListener("submit", (event) => {
+  event.preventDefault();
+  showError("");
+  show("key");
+});
+
 // Where the backups are, as the server expects it.
 function restorePlace() {
-  const kind = document.querySelector("input[name=restore-kind]:checked").value;
+  const kind = restoreKind();
   return {
     folder: { kind, path: $("restore-path").value },
     s3: {
@@ -277,81 +378,40 @@ function restorePlace() {
   }[kind];
 }
 
-$("restore").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  showError("");
-  const button = event.submitter;
-  button.disabled = true;
-  // A location that doesn't answer fails after 10 seconds, so a search
-  // that runs longer is reading a large or slow backup.
+$("key").addEventListener("submit", (event) => {
+  // A place that doesn't answer fails after 10 seconds, so a search that
+  // runs longer is reading a large or slow backup.
   const line = $("find-progress");
   $("find-progress-text").textContent = "Looking for backups. This usually takes a few seconds.";
   line.hidden = false;
   const later = setTimeout(() => {
     $("find-progress-text").textContent = "Still looking. Over a slow connection, this can take a minute or two.";
   }, 15 * 1000);
-  try {
-    const { snapshots } = await api("POST", "/api/setup/restore/find", {
-      ...restorePlace(),
-      recovery_key: $("restore-key").value,
-    });
-    showSnapshots(snapshots);
-  } catch (error) {
-    forgetExpired(error);
-    showError(error.message);
-  } finally {
-    clearTimeout(later);
-    line.hidden = true;
-    button.disabled = false;
-  }
+  return busy(event, async () => {
+    try {
+      const { snapshots } = await api("POST", "/api/setup/restore/find", {
+        ...restorePlace(),
+        recovery_key: $("restore-key").value,
+      });
+      showSnapshots(snapshots);
+    } finally {
+      clearTimeout(later);
+      line.hidden = true;
+    }
+  });
 });
 
-$("choose").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  showError("");
+$("choose").addEventListener("submit", (event) => busy(event, async () => {
   const chosen = document.querySelector("input[name=snapshot]:checked");
-  if (!chosen) {
-    showError("Choose a backup to restore.");
-    return;
-  }
-  const button = event.submitter;
-  button.disabled = true;
-  try {
-    await api("POST", "/api/setup/restore", {
-      ...restorePlace(),
-      recovery_key: $("restore-key").value,
-      snapshot: chosen.value,
-    });
-    $("restore-key").value = "";
-    $("restore-secret").value = "";
-    await refresh();
-  } catch (error) {
-    forgetExpired(error);
-    showError(error.message);
-  } finally {
-    button.disabled = false;
-  }
-});
-
-$("name").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  showError("");
-  const button = event.submitter;
-  button.disabled = true;
-  try {
-    await api("POST", "/api/setup/name", {
-      name: $("server-name").value,
-      provider: $("provider").value,
-      token: $("token").value,
-    });
-    $("token").value = "";
-    await refresh();
-  } catch (error) {
-    forgetExpired(error);
-    showError(error.message);
-  } finally {
-    button.disabled = false;
-  }
-});
+  if (!chosen) throw new Error("Choose a backup to restore.");
+  await api("POST", "/api/setup/restore", {
+    ...restorePlace(),
+    recovery_key: $("restore-key").value,
+    snapshot: chosen.value,
+  });
+  $("restore-key").value = "";
+  $("restore-secret").value = "";
+  await refresh();
+}));
 
 refresh();

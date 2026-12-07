@@ -12,6 +12,7 @@ use accordion_core::identity::{Identity, NewUser};
 use accordion_core::storage::Storage;
 use accordion_gateway::Peer;
 use accordion_gateway::certificates::{Authority, Settings};
+use accordion_server::server_name::ServerNames;
 use accordion_server::setup::{self, SETUP_CODE_FILE, Setup, SetupOptions};
 use accordion_server::{AppState, Site, router};
 use accordion_types::Role;
@@ -23,10 +24,11 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
-async fn start(open_window: bool) -> (tempfile::TempDir, Arc<Setup>, Identity) {
+async fn start(open_window: bool) -> (tempfile::TempDir, Arc<Setup>, Identity, ServerNames) {
     let dir = tempfile::tempdir().unwrap();
     let db = Database::open(&dir.path().join("accordion.db")).unwrap();
-    let identity = Identity::new(db).await.unwrap();
+    let identity = Identity::new(db.clone()).await.unwrap();
+    let server_names = ServerNames::open(db).await.unwrap();
     let (setup, _) = Setup::start(SetupOptions {
         data_dir: dir.path().to_owned(),
         gateway_dir: dir.path().join("gateway"),
@@ -35,9 +37,10 @@ async fn start(open_window: bool) -> (tempfile::TempDir, Arc<Setup>, Identity) {
         open_window,
         address: None,
         backup: None,
+        server_names: server_names.clone(),
     })
     .unwrap();
-    (dir, setup, identity)
+    (dir, setup, identity, server_names)
 }
 
 fn wizard(setup: &Arc<Setup>, client: &str) -> Router {
@@ -161,7 +164,7 @@ async fn back_up_a_server(folder: &Path) -> String {
 
 #[tokio::test]
 async fn the_wizard_answers_only_the_home_network_by_its_own_names() {
-    let (_dir, setup, _) = start(false).await;
+    let (_dir, setup, _, _) = start(false).await;
     let home = wizard(&setup, "192.168.1.30");
     for (host, expected) in [
         ("accordion.local", StatusCode::OK),
@@ -186,7 +189,7 @@ async fn the_wizard_answers_only_the_home_network_by_its_own_names() {
 
 #[tokio::test]
 async fn the_wizard_sends_its_page_and_what_the_page_loads() {
-    let (_dir, setup, _) = start(false).await;
+    let (_dir, setup, _, _) = start(false).await;
     let app = wizard(&setup, "192.168.1.30");
     for path in ["/", "/wizard.js", "/setup.css", "/favicon.svg"] {
         let (status, _) = call(&app, "GET", "accordion.local", path, Value::Null).await;
@@ -196,7 +199,7 @@ async fn the_wizard_sends_its_page_and_what_the_page_loads() {
 
 #[tokio::test]
 async fn claiming_needs_the_code_and_unlocks_progress() {
-    let (dir, setup, _) = start(false).await;
+    let (dir, setup, _, _) = start(false).await;
     let app = wizard(&setup, "192.168.1.30");
 
     let (status, body) = call(&app, "GET", "accordion.local", "/api/setup", Value::Null).await;
@@ -234,31 +237,66 @@ async fn claiming_needs_the_code_and_unlocks_progress() {
     let body: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(body["progress"], json!({ "state": "not_started" }));
 
-    // The name step needs a claim, and checks the name before going online.
+    // The name step needs a claim, checks the name, and keeps it for the
+    // pages after it.
     let (status, _) = call(
         &app,
         "POST",
         "accordion.local",
-        "/api/setup/name",
-        json!({ "name": "accordion.example.com", "provider": "desec", "token": "x" }),
+        "/api/setup/server-name",
+        json!({ "name": "Riverside" }),
     )
     .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
-    let request = Request::post("/api/setup/name")
-        .header(header::HOST, "accordion.local")
-        .header(header::CONTENT_TYPE, "application/json")
-        .header(header::AUTHORIZATION, format!("Bearer {token}"))
-        .body(Body::from(
-            json!({ "name": "accordion", "provider": "desec", "token": "x" }).to_string(),
-        ))
-        .unwrap();
-    let response = app.clone().oneshot(request).await.unwrap();
-    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let (status, _) = call_claimed(
+        &app,
+        "POST",
+        "/api/setup/server-name",
+        &token,
+        json!({ "name": "  " }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = call_claimed(
+        &app,
+        "POST",
+        "/api/setup/server-name",
+        &token,
+        json!({ "name": " Riverside " }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, body) = call_claimed(&app, "GET", "/api/setup", &token, Value::Null).await;
+    assert_eq!(body["server_name"], "Riverside");
+    let (_, body) = call(&app, "GET", "accordion.local", "/api/setup", Value::Null).await;
+    assert_eq!(body.get("server_name"), None);
+
+    // The address step needs a claim, and checks the address before going
+    // online.
+    let (status, _) = call(
+        &app,
+        "POST",
+        "accordion.local",
+        "/api/setup/address",
+        json!({ "address": "accordion.example.com", "provider": "desec", "token": "x" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _) = call_claimed(
+        &app,
+        "POST",
+        "/api/setup/address",
+        &token,
+        json!({ "address": "accordion", "provider": "desec", "token": "x" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
 #[tokio::test]
 async fn the_owner_step_creates_one_owner_and_signs_them_in() {
-    let (dir, setup, identity) = start(false).await;
+    let (dir, setup, identity, server_names) = start(false).await;
+    server_names.set("Riverside".into()).await.unwrap();
     let site = Site::named("accordion.example.com".parse().unwrap(), 443);
     let app = router(
         AppState {
@@ -278,6 +316,7 @@ async fn the_owner_step_creates_one_owner_and_signs_them_in() {
             thumbnails: None,
             web: None,
             takeout: None,
+            server_name: Some(server_names),
         },
         &site,
     )
@@ -297,7 +336,10 @@ async fn the_owner_step_creates_one_owner_and_signs_them_in() {
 
     let (status, body) = call(&app, "GET", host, "/api/setup", Value::Null).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(body, json!({ "owner_needed": true, "code_needed": true }));
+    assert_eq!(
+        body,
+        json!({ "owner_needed": true, "code_needed": true, "server_name": "Riverside" })
+    );
 
     let (status, _) = call(
         &app,
@@ -324,6 +366,11 @@ async fn the_owner_step_creates_one_owner_and_signs_them_in() {
     );
     assert!(identity.has_owner().await.unwrap());
     assert!(!dir.path().join(SETUP_CODE_FILE).exists());
+    // The owner sees the welcome next, with the server's name.
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let session: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(session["server_name"], "Riverside");
+    assert_eq!(session["welcome"], true);
 
     let (status, body) = call(&app, "GET", host, "/api/setup", Value::Null).await;
     assert_eq!(status, StatusCode::OK);
@@ -334,7 +381,7 @@ async fn the_owner_step_creates_one_owner_and_signs_them_in() {
 
 #[tokio::test]
 async fn the_pages_load_nothing_from_other_sites() {
-    let (_dir, setup, _) = start(false).await;
+    let (_dir, setup, _, _) = start(false).await;
     let app = wizard(&setup, "192.168.1.30");
     let response = app
         .oneshot(
@@ -379,6 +426,9 @@ async fn the_wizard_restores_a_backup_and_starts_again() {
         open_window: false,
         address: None,
         backup: Some(backup),
+        server_names: ServerNames::open(Database::open(&services.path().join("names.db")).unwrap())
+            .await
+            .unwrap(),
     })
     .unwrap();
     let app = wizard(&setup, "192.168.1.30");
@@ -477,9 +527,18 @@ async fn the_wizard_restores_a_backup_and_starts_again() {
     let (status, _) = call_claimed(
         &app,
         "POST",
-        "/api/setup/name",
+        "/api/setup/address",
         &token,
-        json!({ "name": "other.example.com", "provider": "desec", "token": "x" }),
+        json!({ "address": "other.example.com", "provider": "desec", "token": "x" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, _) = call_claimed(
+        &app,
+        "POST",
+        "/api/setup/server-name",
+        &token,
+        json!({ "name": "Elsewhere" }),
     )
     .await;
     assert_eq!(status, StatusCode::CONFLICT);

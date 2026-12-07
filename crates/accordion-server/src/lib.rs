@@ -23,6 +23,7 @@ mod previews;
 pub mod remote;
 mod requests;
 mod retention;
+pub mod server_name;
 mod session;
 pub mod setup;
 mod takeout;
@@ -82,6 +83,9 @@ pub struct AppState {
     /// Imports from Google Takeout (decision 34), once the server is
     /// running.
     pub takeout: Option<accordion_core::takeout::Imports>,
+    /// The server's name, such as "Riverside" (decision 39), once the
+    /// server is running.
+    pub server_name: Option<server_name::ServerNames>,
 }
 
 /// Lets the sign-in checks from `accordion-module` find identity.
@@ -152,6 +156,7 @@ fn routes(state: AppState, site: &Site, mounted: &modules::Mounted) -> Router {
         .merge(groups::routes())
         .merge(pictures::routes())
         .merge(welcome::routes())
+        .merge(server_name::routes())
         .merge(takeout::routes())
         .merge(web::routes(web_app_pages.into_iter()))
         .merge(
@@ -170,6 +175,7 @@ fn routes(state: AppState, site: &Site, mounted: &modules::Mounted) -> Router {
                 .merge(retention::admin_routes())
                 .merge(previews::admin_routes())
                 .merge(modules::admin_routes())
+                .merge(server_name::admin_routes())
                 .route_layer(from_fn_with_state(
                     state.admin_access,
                     network::only_home_network,

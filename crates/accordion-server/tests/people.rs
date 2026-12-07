@@ -2,11 +2,13 @@
 //! and account pages do.
 
 use accordion_core::db::Database;
+use accordion_core::events::Events;
 use accordion_core::identity::{AppPasswordUse, AuthMethod, Client, Identity, NewUser};
 use accordion_core::storage::Storage;
 use accordion_gateway::Peer;
 use accordion_server::health::Health;
 use accordion_server::network::AdminAccess;
+use accordion_server::server_name::ServerNames;
 use accordion_server::{AppState, Site, router};
 use accordion_types::Role;
 use axum::Router;
@@ -38,6 +40,8 @@ async fn start() -> Server {
         .await
         .unwrap();
     // Without its programs, it keeps its settings but makes nothing.
+    let events = Events::open(db.clone()).await.unwrap();
+    let server_names = ServerNames::open(db.clone()).await.unwrap();
     let thumbnails = accordion_core::thumbnails::Thumbnails::open(
         db,
         storage.clone(),
@@ -66,13 +70,14 @@ async fn start() -> Server {
             storage: Some(storage.clone()),
             updates: None,
             switches: None,
-            events: None,
+            events: Some(events),
             live: None,
             remote: None,
             link_sharing: None,
             thumbnails: Some(thumbnails),
             web: None,
             takeout: None,
+            server_name: Some(server_names),
         },
         &Site::named(HOST.parse().unwrap(), 443),
     );
@@ -1312,4 +1317,75 @@ async fn admins_at_home_change_someones_picture() {
     assert_eq!(status, StatusCode::NO_CONTENT);
     let (_, all) = server.send("GET", "/api/pictures", Some(&sam), None).await;
     assert_eq!(all, json!({}));
+}
+
+#[tokio::test]
+async fn admins_at_home_name_the_server_and_everyone_sees_it() {
+    let server = start().await;
+    let sam = server.add(&server.owner, "sam", "user").await;
+
+    // Anyone can read it, for the sign-in page. A server set up before
+    // names has none.
+    let (status, body) = server.send("GET", "/api/server", None, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, json!({ "name": null }));
+
+    let rename = |name: &str| Some(json!({ "name": name }));
+    let (status, _) = server
+        .send("PUT", "/api/server/name", Some(&sam), rename("Sam's"))
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = send(
+        &server.away,
+        "PUT",
+        "/api/server/name",
+        Some(&server.owner),
+        rename("Away"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, body) = server
+        .send("PUT", "/api/server/name", Some(&server.owner), rename("  "))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(error(&body), "Enter a name for the server.");
+
+    let (status, body) = server
+        .send(
+            "PUT",
+            "/api/server/name",
+            Some(&server.owner),
+            rename(" Riverside "),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, json!({ "name": "Riverside" }));
+    let (_, body) = server.send("GET", "/api/server", None, None).await;
+    assert_eq!(body["name"], "Riverside");
+
+    // Sam sees it, and the welcome once.
+    let (_, session) = server.send("GET", "/api/session", Some(&sam), None).await;
+    assert_eq!(session["server_name"], "Riverside");
+    assert_eq!(session["welcome"], true);
+    let (status, _) = server
+        .send("PUT", "/api/account/welcomed", Some(&sam), None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, session) = server.send("GET", "/api/session", Some(&sam), None).await;
+    assert_eq!(session["welcome"], false);
+
+    // The admin log says who renamed it, and from what.
+    let (_, log) = server
+        .send("GET", "/api/admin/log", Some(&server.owner), None)
+        .await;
+    let renamed = log["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|event| event["action"] == "server_renamed")
+        .expect("the rename is in the admin log");
+    assert_eq!(
+        renamed["details"],
+        json!({ "from": null, "to": "Riverside" })
+    );
 }

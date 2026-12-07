@@ -43,6 +43,17 @@ pub fn routes() -> Router<AppState> {
             "/api/account/appearance",
             get(appearance).put(set_appearance),
         )
+        .route("/api/account/welcomed", put(set_welcomed))
+}
+
+/// `PUT /api/account/welcomed`: the signed-in user has seen the welcome,
+/// or skipped it (decision 39), so it doesn't show again.
+async fn set_welcomed(
+    State(state): State<AppState>,
+    Authenticated(me): Authenticated,
+) -> Result<StatusCode, ApiError> {
+    state.identity.set_welcomed(me.user.id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize)]

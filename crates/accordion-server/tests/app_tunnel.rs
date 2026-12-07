@@ -155,6 +155,7 @@ async fn start(name: &'static str, username: &str, serve: Serve) -> Server {
             thumbnails: None,
             web: None,
             takeout: None,
+            server_name: None,
         },
         &Site::Unnamed,
     );

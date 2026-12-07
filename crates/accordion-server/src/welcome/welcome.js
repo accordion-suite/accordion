@@ -50,6 +50,15 @@ async function load() {
     } else {
       $("greeting").textContent = `Hi ${data.display_name}. Choose a password to finish setting up your account.`;
     }
+    // The server's name, such as "Welcome to Riverside". One that hasn't
+    // been named keeps "Welcome to Accordion".
+    if (data.purpose !== "reset") {
+      const server = await api("GET", "/api/server");
+      if (server.status === 200 && server.data.name) {
+        $("title").textContent = `Welcome to ${server.data.name}`;
+        document.title = $("title").textContent;
+      }
+    }
     $("welcome-username").textContent = data.username;
     $("username").value = data.username;
     $("choose").hidden = false;

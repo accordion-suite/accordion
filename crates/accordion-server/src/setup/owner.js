@@ -33,6 +33,12 @@ async function api(method, path, body) {
 async function start() {
   try {
     const status = await api("GET", "/api/setup");
+    if (status.server_name) {
+      for (const place of document.querySelectorAll(".server-name")) {
+        place.textContent = status.server_name;
+      }
+      document.title = `Create your account on ${status.server_name}`;
+    }
     if (!status.owner_needed) {
       $("set-up").hidden = false;
       return;
