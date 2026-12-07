@@ -50,7 +50,7 @@ The DNS name that decision 5 calls the server's name is now called its **address
 
 A dialog over the app the first time someone signs in, in three steps, each with **Back** and **Next**:
 
-1. **Welcome to Riverside, Sam:** the apps that are on (Drive, Docs, Notes), each with one line, and "Moving from Google? Import from Google Takeout" while Drive is on.
+1. **Welcome to Riverside, Sam:** the apps that are on (Drive, Docs, Notes), each with one line, and "Moving from Google? Import from Google Takeout" while Drive is on, which opens in a new tab so the welcome stays.
 2. **Make it yours:** **Light or dark** (this device), **Color**, and **Style** (the account), drawn at once behind the dialog.
 3. **Get the apps:** Windows, Mac, and the phone app, each in its own box. The box for the device the reader is on comes first, with the filled button. **Download** opens the desktop app's releases page, since the app is a pre-release and GitHub's latest-release link skips those. The phone app shows **Planned**, with the server's address to use in the meantime.
 
