@@ -4,7 +4,7 @@
 use accordion_core::coedit::{CoEditing, Timing};
 use accordion_core::db::Database;
 use accordion_core::events::Events;
-use accordion_core::identity::{Identity, NewUser};
+use accordion_core::identity::{AuthMethod, Client, Identity, NewUser};
 use accordion_core::live::Live;
 use accordion_core::storage::Storage;
 use accordion_core::texts::{self, Texts};
@@ -30,6 +30,7 @@ struct Server {
     _dir: tempfile::TempDir,
     _stop: watch::Sender<bool>,
     app: Router,
+    identity: Identity,
 }
 
 /// Starts a server with every module, whose requests come from outside the
@@ -124,7 +125,7 @@ async fn start() -> Server {
     .unwrap();
     let app = router(
         AppState {
-            identity,
+            identity: identity.clone(),
             setup: None,
             health: Default::default(),
             admin_access: Default::default(),
@@ -152,6 +153,7 @@ async fn start() -> Server {
         _dir: dir,
         _stop: stop,
         app,
+        identity,
     }
 }
 
@@ -809,6 +811,55 @@ async fn an_app_signs_in_through_the_browser() {
             .any(|session| session["device_name"] == "Alex's laptop" && session["client"] == "app"),
         "{listed}"
     );
+}
+
+#[tokio::test]
+async fn signing_out_other_browsers_then_everywhere_else() {
+    let server = start().await;
+    let this = server.sign_in().await;
+    let other = server.sign_in().await;
+    let alex = server
+        .identity
+        .user_by_username("alex")
+        .await
+        .unwrap()
+        .unwrap();
+    let (app_token, _) = server
+        .identity
+        .create_session(alex.id, Client::App, "Alex's laptop", AuthMethod::Password)
+        .await
+        .unwrap();
+    let signed_in = |cookie: &str| browser("GET", "/api/session").header(header::COOKIE, cookie);
+    let app_signed_in = || {
+        app("GET", "/api/session").header(
+            header::AUTHORIZATION,
+            format!("Bearer {}", app_token.as_str()),
+        )
+    };
+    let end_others = |query: &str| {
+        browser("DELETE", &format!("/api/sessions{query}")).header(header::COOKIE, &this)
+    };
+
+    let response = server.send(end_others("?only=apps"), Body::empty()).await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+
+    // Other browsers end, and the app keeps syncing.
+    let response = server
+        .send(end_others("?only=browsers"), Body::empty())
+        .await;
+    assert_eq!(json(response).await, json!({ "ended": 1 }));
+    let response = server.send(signed_in(&other), Body::empty()).await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    let response = server.send(app_signed_in(), Body::empty()).await;
+    assert_eq!(response.status(), StatusCode::OK);
+
+    // Everywhere else ends the app too, and keeps this browser.
+    let response = server.send(end_others(""), Body::empty()).await;
+    assert_eq!(json(response).await, json!({ "ended": 1 }));
+    let response = server.send(app_signed_in(), Body::empty()).await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    let response = server.send(signed_in(&this), Body::empty()).await;
+    assert_eq!(response.status(), StatusCode::OK);
 }
 
 #[tokio::test]

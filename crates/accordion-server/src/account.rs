@@ -15,7 +15,7 @@ use accordion_gateway::tunnel::{Key, PublicKey};
 use accordion_module::auth::actor;
 use accordion_module::{ApiError, Authenticated};
 use accordion_types::{AppPasswordId, SessionId, UserId};
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::header::{HOST, ORIGIN};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{delete, get, post, put};
@@ -33,7 +33,7 @@ pub fn routes() -> Router<AppState> {
             get(app_passwords).post(create_app_password),
         )
         .route("/api/app-passwords/{id}", delete(delete_app_password))
-        .route("/api/sessions", get(sessions))
+        .route("/api/sessions", get(sessions).delete(end_other_sessions))
         .route("/api/sessions/{id}", delete(end_session))
         .route("/api/app-codes", post(make_app_code))
         .route("/api/app-codes/redeem", post(redeem_app_code))
@@ -233,6 +233,48 @@ async fn end_session(
     }
     tracing::info!(user = %me.user.id, session = %id, "signed out a device");
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct EndOthers {
+    /// "browsers" leaves apps signed in. Without it, everything else ends.
+    only: Option<String>,
+}
+
+#[derive(Serialize)]
+struct Ended {
+    ended: usize,
+}
+
+/// `DELETE /api/sessions`: signs out every other browser and app of the
+/// signed-in user's, or with `?only=browsers`, every other browser, so apps
+/// keep syncing. The session making the request stays signed in.
+async fn end_other_sessions(
+    State(state): State<AppState>,
+    Authenticated(me): Authenticated,
+    Query(query): Query<EndOthers>,
+) -> Result<Json<Ended>, ApiError> {
+    let identity = state.identity.acting_as(actor(&me));
+    let ended = match query.only.as_deref() {
+        None => {
+            identity
+                .end_other_sessions(me.user.id, me.session.id)
+                .await?
+        }
+        Some("browsers") => {
+            identity
+                .end_other_browser_sessions(me.user.id, me.session.id)
+                .await?
+        }
+        Some(_) => {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "Only \"browsers\" can be left out.",
+            ));
+        }
+    };
+    tracing::info!(user = %me.user.id, ended, "signed out other devices");
+    Ok(Json(Ended { ended }))
 }
 
 #[derive(Serialize)]

@@ -339,6 +339,7 @@ async fn serve() -> Result<Served, Box<dyn Error>> {
     background.spawn(texts.clone().run(until_stopped()));
     background.spawn(transcripts.clone().run(until_stopped()));
     background.spawn(events.clone().maintain(until_stopped()));
+    background.spawn(identity.clone().maintain(until_stopped()));
     // Ends every stream when the server stops, so clients reconnect to the
     // next one as soon as it's up, and serving can stop without waiting.
     background.spawn(live.clone().run(until_stopped()));
