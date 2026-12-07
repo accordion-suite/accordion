@@ -169,7 +169,7 @@ sudo apt install libvips-tools libheif-plugin-libde265 poppler-utils ffmpeg libr
 
 A server you start with `cargo run` runs them in a sandbox that needs Linux 5.13 or later with Landlock turned on. The package runs them in the worker service instead ([decision 29](docs/decisions/0029-sandboxing-workers-without-landlock.md)).
 
-**Voice memo transcripts -** Build whisper.cpp with `scripts/build-whisper.sh amd64 <folder>`, which needs zig 0.14.1, and set `ACCORDION_WHISPER` to the `whisper` program in that folder. Then, under **Notes** > **Transcripts**, choose **Faster** or **More accurate**, and Accordion downloads that model ([decision 33](docs/decisions/0033-transcribing-voice-memos.md)). To use models from another computer, set `ACCORDION_MODELS_URL` to a folder of them.
+**Voice memo transcripts -** Build whisper.cpp with `scripts/build-whisper.sh amd64 <folder>`, which needs zig 0.14.1, and set `ACCORDION_WHISPER` to the `whisper` program in that folder. Then, under **Settings** > **Transcripts** in the **Server** group, choose **Faster** or **More accurate**, and Accordion downloads that model ([decision 33](docs/decisions/0033-transcribing-voice-memos.md)). To use models from another computer, set `ACCORDION_MODELS_URL` to a folder of them.
 
 **Server health -** It checks the certificate, the address record, `accordion.local`, remote access, link sharing, backups, updates, the web app, search, thumbnails, and transcripts, and whether any stored file changed or went missing. When something isn't working, it says why.
 
