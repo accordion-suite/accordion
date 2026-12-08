@@ -94,6 +94,7 @@ async fn start(client: &str) -> Server {
             thumbnails: None,
             takeout: None,
             server_name: None,
+            time_zones: None,
             web: None,
         },
         &Site::named(HOST.parse().unwrap(), 443),
@@ -160,6 +161,10 @@ async fn an_admin_sets_up_and_runs_backups() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["key"], "none");
     assert_eq!(body["hour"], 3);
+    // The hour is in the server's time zone, which the page names. The
+    // schedule isn't running here, so nothing is waiting.
+    assert_eq!(body["time_zone"], "UTC");
+    assert_eq!(body["next_backup"], Value::Null);
 
     let (status, body) = server
         .send("POST", "/api/backups/key", &server.owner, None)

@@ -140,7 +140,7 @@ An owner can set up more than one target, such as a USB disk and an off-site buc
 
 ### Schedule and retention
 
-- **Nightly,** at 3 a.m. by default, at a time the admin can change.
+- **Nightly,** at 3 a.m. by default, at a time the admin can change. The hour is in the server's time zone ([decision 40](0040-the-servers-time-zone.md)).
 - **Snapshots kept:** seven daily, four weekly, and 12 monthly. Old snapshots are removed weekly.
 - **A deleted user's data** stays in backups for up to 12 months, until the last monthly snapshot that holds it expires. The admin guide says so, as decision 4 asks.
 

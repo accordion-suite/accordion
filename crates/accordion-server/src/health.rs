@@ -1324,6 +1324,7 @@ mod tests {
             running: false,
             targets,
             last_nightly: None,
+            next_backup: None,
         };
 
         let off = check(BackupStatus::default());

@@ -120,6 +120,11 @@ fn api_error(err: backup::Error) -> ApiError {
 struct StatusView {
     key: &'static str,
     hour: u8,
+    /// The time zone the hour is in, such as `Australia/Perth`.
+    time_zone: String,
+    /// When the next nightly backup starts, in milliseconds since 1970.
+    /// `None` while the night's work runs.
+    next_backup: Option<u64>,
     running: bool,
     targets: Vec<TargetView>,
 }
@@ -203,8 +208,8 @@ impl From<&TargetStatus> for TargetView {
     }
 }
 
-impl From<&BackupStatus> for StatusView {
-    fn from(status: &BackupStatus) -> Self {
+impl StatusView {
+    fn new(status: &BackupStatus, time_zone: String) -> Self {
         Self {
             key: match status.key {
                 KeyState::None => "none",
@@ -212,6 +217,8 @@ impl From<&BackupStatus> for StatusView {
                 KeyState::Confirmed => "confirmed",
             },
             hour: status.hour,
+            time_zone,
+            next_backup: status.next_backup.map(millis),
             running: status.running,
             targets: status.targets.iter().map(Into::into).collect(),
         }
@@ -224,7 +231,13 @@ async fn status(
     Authenticated(me): Authenticated,
 ) -> Result<Json<StatusView>, ApiError> {
     let backup = service(&state, &me)?;
-    Ok(Json(StatusView::from(&*backup.status().borrow())))
+    let time_zone = match &state.time_zones {
+        Some(time_zones) => time_zones.name(),
+        // Only a test server has none. The schedule then follows the
+        // computer's time zone.
+        None => "UTC".to_owned(),
+    };
+    Ok(Json(StatusView::new(&backup.status().borrow(), time_zone)))
 }
 
 #[derive(Serialize)]
@@ -477,6 +490,9 @@ async fn test_restore(
     Ok(StatusCode::ACCEPTED)
 }
 
+/// How long changing the hour waits for the schedule to follow.
+const SCHEDULE_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
+
 #[derive(Deserialize)]
 struct Settings {
     hour: u8,
@@ -489,7 +505,19 @@ async fn settings(
     Json(request): Json<Settings>,
 ) -> Result<StatusCode, ApiError> {
     let backup = service(&state, &me)?;
+    let mut status = backup.status();
+    let (hour, waiting_for) = {
+        let status = status.borrow_and_update();
+        (status.hour, status.next_backup)
+    };
     backup.set_hour(request.hour).await.map_err(api_error)?;
+    // The schedule works out the next backup a moment later. The page asks
+    // for it as soon as this answers, so give the schedule that moment.
+    // Nothing moves if the hour is the same, or while the night's work runs.
+    if hour != request.hour && waiting_for.is_some() {
+        let moved = status.wait_for(|status| status.next_backup != waiting_for);
+        let _ = tokio::time::timeout(SCHEDULE_WAIT, moved).await;
+    }
     log::record(
         &state,
         &me,

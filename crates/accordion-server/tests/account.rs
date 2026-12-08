@@ -141,6 +141,7 @@ async fn start() -> Server {
             thumbnails: Some(thumbnails),
             takeout: None,
             server_name: None,
+            time_zones: None,
             web: None,
         },
         &Site::named(HOST.parse().unwrap(), 443),

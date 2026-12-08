@@ -15,6 +15,7 @@ use accordion_core::storage::Storage;
 use accordion_core::takeout::{self, Imports, Takeout};
 use accordion_core::texts::{self, Texts};
 use accordion_core::thumbnails::{self, Thumbnails, Tools};
+use accordion_core::time_zone::TimeZones;
 use accordion_core::transcripts::{self, Transcripts};
 use accordion_gateway::ServerName;
 use accordion_gateway::address::{AddressPublisher, AddressSource};
@@ -230,6 +231,7 @@ async fn serve() -> Result<Served, Box<dyn Error>> {
     let remote = RemoteAccess::open(db.clone(), identity.clone()).await?;
     let link_sharing = LinkSharing::open(db.clone()).await?;
     let server_names = ServerNames::open(db.clone()).await?;
+    let time_zones = TimeZones::open(db.clone()).await?;
     // Workers run in a sandbox that this program sets up (decision 14),
     // through the worker service when there is one (decision 29).
     let workers = workers(&data_dir)?;
@@ -289,7 +291,8 @@ async fn serve() -> Result<Served, Box<dyn Error>> {
             takeout_scratch,
         ),
     )
-    .await?;
+    .await?
+    .with_time_zones(time_zones.clone());
     let web = WebApp::from_env()?;
     match &web {
         Some(web) => tracing::info!("serving the web app from {}", web.dir().display()),
@@ -332,7 +335,7 @@ async fn serve() -> Result<Served, Box<dyn Error>> {
     };
     let mut background = JoinSet::new();
     background.spawn(storage.clone().maintain(until_stopped()));
-    background.spawn(backup.clone().maintain(until_stopped()));
+    background.spawn(backup.clone().maintain(time_zones.clone(), until_stopped()));
     background.spawn(updates.clone().run(Some(backup.status()), until_stopped()));
     background.spawn(thumbnails.clone().run(until_stopped()));
     background.spawn(texts.clone().run(until_stopped()));
@@ -399,6 +402,7 @@ async fn serve() -> Result<Served, Box<dyn Error>> {
                 thumbnails: Some(thumbnails.clone()),
                 takeout: Some(imports),
                 server_name: Some(server_names),
+                time_zones: Some(time_zones),
             },
             until_stopped,
         )
@@ -426,6 +430,7 @@ async fn serve() -> Result<Served, Box<dyn Error>> {
             address,
             backup: Some(backup.clone()),
             server_names: server_names.clone(),
+            time_zones: time_zones.clone(),
         })?)
     };
     let local_name_on = local_name_on()?;
@@ -447,6 +452,7 @@ async fn serve() -> Result<Served, Box<dyn Error>> {
         thumbnails: Some(thumbnails),
         takeout: Some(imports),
         server_name: Some(server_names.clone()),
+        time_zones: Some(time_zones),
     };
 
     let local_name = if local_name_on {

@@ -49,6 +49,7 @@ async fn start(with_owner: bool) -> (tempfile::TempDir, Router) {
             thumbnails: None,
             takeout: None,
             server_name: None,
+            time_zones: None,
             web: None,
         },
         &Site::named(HOST.parse().unwrap(), 443),

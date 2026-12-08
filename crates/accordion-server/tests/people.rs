@@ -42,6 +42,9 @@ async fn start() -> Server {
     // Without its programs, it keeps its settings but makes nothing.
     let events = Events::open(db.clone()).await.unwrap();
     let server_names = ServerNames::open(db.clone()).await.unwrap();
+    let time_zones = accordion_core::time_zone::TimeZones::open(db.clone())
+        .await
+        .unwrap();
     let thumbnails = accordion_core::thumbnails::Thumbnails::open(
         db,
         storage.clone(),
@@ -78,6 +81,7 @@ async fn start() -> Server {
             web: None,
             takeout: None,
             server_name: Some(server_names),
+            time_zones: Some(time_zones),
         },
         &Site::named(HOST.parse().unwrap(), 443),
     );
@@ -1387,5 +1391,73 @@ async fn admins_at_home_name_the_server_and_everyone_sees_it() {
     assert_eq!(
         renamed["details"],
         json!({ "from": null, "to": "Riverside" })
+    );
+}
+
+#[tokio::test]
+async fn admins_at_home_choose_the_time_zone() {
+    let server = start().await;
+    let sam = server.add(&server.owner, "sam", "user").await;
+    let path = "/api/server/time-zone";
+    let choose = |name: &str| Some(json!({ "name": name }));
+
+    // Until someone chooses, it's the computer's.
+    let (status, body) = server.send("GET", path, Some(&server.owner), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["chosen"], false);
+    assert!(body["name"].is_string());
+
+    // It's a server setting: admins only, and only on the home network.
+    for (method, body) in [("GET", None), ("PUT", choose("Asia/Tokyo"))] {
+        let (status, _) = server.send(method, path, Some(&sam), body.clone()).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{method} as Sam");
+        let (status, _) = send(&server.away, method, path, Some(&server.owner), body).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{method} away from home");
+    }
+    let (status, body) = server
+        .send("PUT", path, Some(&server.owner), choose("Perth"))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        error(&body),
+        "Accordion doesn't know the time zone Perth. Choose one from the list."
+    );
+
+    let (status, body) = server
+        .send("PUT", path, Some(&server.owner), choose("Australia/Perth"))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, json!({ "name": "Australia/Perth", "chosen": true }));
+    // Choosing the same one again changes nothing, and isn't logged twice.
+    let (status, _) = server
+        .send("PUT", path, Some(&server.owner), choose("Australia/Perth"))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, body) = server
+        .send("PUT", path, Some(&server.owner), choose("Europe/Lisbon"))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["name"], "Europe/Lisbon");
+    let (_, body) = server.send("GET", path, Some(&server.owner), None).await;
+    assert_eq!(body, json!({ "name": "Europe/Lisbon", "chosen": true }));
+
+    // The admin log says who changed it, and from what.
+    let (_, log) = server
+        .send("GET", "/api/admin/log", Some(&server.owner), None)
+        .await;
+    let changes: Vec<&Value> = log["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|event| event["action"] == "time_zone_changed")
+        .map(|event| &event["details"])
+        .collect();
+    // Newest first.
+    assert_eq!(
+        changes,
+        [
+            &json!({ "from": "Australia/Perth", "to": "Europe/Lisbon" }),
+            &json!({ "from": null, "to": "Australia/Perth" }),
+        ]
     );
 }

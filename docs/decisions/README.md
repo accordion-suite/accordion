@@ -43,5 +43,6 @@ Each file in this folder records one significant decision about how Accordion is
 | [37](0037-profile-pictures.md) | Profile pictures | Accepted |
 | [38](0038-color-vision.md) | Color vision | Accepted |
 | [39](0039-server-name-and-welcome.md) | The server's name and the welcome | Accepted |
+| [40](0040-the-servers-time-zone.md) | The server's time zone | Accepted |
 
 To add a decision, copy the structure of an existing record, give it the next number, and add it to this table.

@@ -52,6 +52,7 @@ use crate::backups::{PlaceRequest, SshKeyView};
 use crate::server_name::{self, ServerNames};
 use crate::session::SessionResponse;
 use crate::{AppState, device, network, origin};
+use accordion_core::time_zone::TimeZones;
 
 /// Holds the setup code, so `accordion setup-code` can show it.
 pub const SETUP_CODE_FILE: &str = "setup-code";
@@ -81,6 +82,7 @@ pub struct Setup {
     address: Option<AddressSource>,
     backup: Option<Backup>,
     server_names: ServerNames,
+    time_zones: TimeZones,
     state: Mutex<Inner>,
     named: watch::Sender<Option<Settings>>,
     restored: watch::Sender<bool>,
@@ -100,6 +102,9 @@ pub struct SetupOptions {
     pub backup: Option<Backup>,
     /// Where the server's name is kept, which the wizard asks for first.
     pub server_names: ServerNames,
+    /// Where the server's time zone is kept, which the wizard asks for
+    /// with the name.
+    pub time_zones: TimeZones,
 }
 
 #[derive(Default)]
@@ -184,6 +189,7 @@ impl Setup {
             address: options.address,
             backup: options.backup,
             server_names: options.server_names,
+            time_zones: options.time_zones,
             state: Mutex::new(state),
             named,
             restored: watch::Sender::new(false),
@@ -722,6 +728,14 @@ struct WizardStatus {
     /// The name chosen so far, so going back to that page shows it.
     #[serde(skip_serializing_if = "Option::is_none")]
     server_name: Option<String>,
+    /// The time zone in use, for the page to start from when the browser's
+    /// own can't be read. It's the computer's until one is chosen.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    time_zone: Option<String>,
+    /// Whether someone has chosen the time zone, so going back to that
+    /// page shows the choice and not the browser's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    time_zone_chosen: Option<bool>,
 }
 
 /// `GET /api/setup`: whether the code is needed, and for whoever claimed
@@ -741,6 +755,8 @@ async fn wizard_status(State(setup): State<Arc<Setup>>, headers: HeaderMap) -> J
         progress: claimed.then(|| setup.progress()),
         restore: claimed.then(|| setup.lock().restore.clone()),
         server_name,
+        time_zone: claimed.then(|| setup.time_zones.name()),
+        time_zone_chosen: claimed.then(|| setup.time_zones.chosen().is_some()),
     })
 }
 
@@ -766,11 +782,14 @@ async fn claim(
 #[derive(Deserialize)]
 struct ServerNameRequest {
     name: String,
+    /// The time zone chosen on the same page, such as `Australia/Perth`.
+    /// Left out, the computer's stays in use.
+    time_zone: Option<String>,
 }
 
 /// `POST /api/setup/server-name`: keeps the server's name, such as
-/// "Riverside". A restored backup brings its own, so this is for a new
-/// server.
+/// "Riverside", and its time zone. A restored backup brings its own, so
+/// this is for a new server.
 async fn set_server_name(
     State(setup): State<Arc<Setup>>,
     headers: HeaderMap,
@@ -779,6 +798,11 @@ async fn set_server_name(
     setup.check_claim(&headers)?;
     let name = server_name::check(&request.name)?;
     check_not_restoring(&setup.lock())?;
+    // First, so a time zone Accordion doesn't know keeps the page as it
+    // was, with nothing half saved.
+    if let Some(time_zone) = &request.time_zone {
+        crate::time_zone::set(&setup.time_zones, time_zone).await?;
+    }
     setup.server_names.set(name).await.map_err(|err| {
         tracing::error!(%err, "couldn't save the server's name");
         ApiError::server_problem()
@@ -1022,6 +1046,11 @@ mod tests {
         ServerNames::open(db).await.unwrap()
     }
 
+    async fn zones(dir: &Path) -> TimeZones {
+        let db = accordion_core::db::Database::open(&dir.join("accordion.db")).unwrap();
+        TimeZones::open(db).await.unwrap()
+    }
+
     async fn setup(open_window: bool) -> (tempfile::TempDir, Arc<Setup>) {
         let dir = tempfile::tempdir().unwrap();
         let server_names = names(dir.path()).await;
@@ -1034,6 +1063,7 @@ mod tests {
             address: None,
             backup: None,
             server_names,
+            time_zones: zones(dir.path()).await,
         })
         .unwrap();
         (dir, setup)
@@ -1068,6 +1098,7 @@ mod tests {
             address: None,
             backup: None,
             server_names: names(dir.path()).await,
+            time_zones: zones(dir.path()).await,
         })
         .unwrap();
         assert_eq!(first.code, second.code);

@@ -87,6 +87,7 @@ async fn start() -> Server {
             thumbnails: None,
             takeout: None,
             server_name: None,
+            time_zones: None,
             web: None,
         },
         &Site::Unnamed,

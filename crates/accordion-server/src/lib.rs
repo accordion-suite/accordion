@@ -27,6 +27,7 @@ pub mod server_name;
 mod session;
 pub mod setup;
 mod takeout;
+pub mod time_zone;
 pub mod transcripts;
 pub mod updates;
 pub mod web;
@@ -86,6 +87,9 @@ pub struct AppState {
     /// The server's name, such as "Riverside" (decision 39), once the
     /// server is running.
     pub server_name: Option<server_name::ServerNames>,
+    /// The server's time zone, which schedules such as nightly backups run
+    /// in, once the server is running.
+    pub time_zones: Option<accordion_core::time_zone::TimeZones>,
 }
 
 /// Lets the sign-in checks from `accordion-module` find identity.
@@ -177,6 +181,7 @@ fn routes(state: AppState, site: &Site, mounted: &modules::Mounted) -> Router {
                 .merge(previews::admin_routes())
                 .merge(modules::admin_routes())
                 .merge(server_name::admin_routes())
+                .merge(time_zone::admin_routes())
                 .route_layer(from_fn_with_state(
                     state.admin_access,
                     network::only_home_network,

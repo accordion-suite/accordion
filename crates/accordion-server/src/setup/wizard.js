@@ -137,6 +137,57 @@ function showServerName() {
   }
 }
 
+// A time zone's name as people say it: "America/Argentina/Buenos_Aires"
+// is "Buenos Aires, Argentina", under America. The offset helps someone
+// whose own city isn't listed.
+function timeZoneLabel(zone) {
+  const parts = zone.replaceAll("_", " ").split("/");
+  const place = parts.length > 1 ? parts.slice(1).reverse().join(", ") : zone;
+  try {
+    const offset = new Intl.DateTimeFormat("en", { timeZone: zone, timeZoneName: "shortOffset" })
+      .formatToParts(new Date())
+      .find((part) => part.type === "timeZoneName");
+    return offset ? `${place} (${offset.value})` : place;
+  } catch {
+    return place;
+  }
+}
+
+// Fills the list once, from the time zones this browser knows, grouped by
+// region. It starts on the browser's own, since the person setting up is
+// usually where the server is, and a new server's own clock is often on UTC.
+// `status` has the one in use, and whether someone already chose it.
+function fillTimeZones(status) {
+  const list = $("time-zone");
+  if (list.options.length || !status.time_zone) return;
+  let zones = [];
+  let here = "";
+  try {
+    zones = Intl.supportedValuesOf("timeZone");
+    here = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+  } catch {
+    // An older browser lists none, so the choices are the ones below.
+  }
+  const chosen = status.time_zone_chosen || !here ? status.time_zone : here;
+  const all = [...new Set(["UTC", ...zones, status.time_zone, chosen])].sort();
+  const groups = new Map();
+  for (const zone of all) {
+    const option = new Option(timeZoneLabel(zone), zone, false, zone === chosen);
+    const region = zone.includes("/") ? zone.split("/")[0] : "";
+    if (!region) {
+      list.append(option);
+      continue;
+    }
+    if (!groups.has(region)) {
+      const group = document.createElement("optgroup");
+      group.label = region;
+      groups.set(region, group);
+      list.append(group);
+    }
+    groups.get(region).append(option);
+  }
+}
+
 function showAddress() {
   const address = $("server-address").value.trim();
   const provider = PROVIDERS[document.querySelector("input[name=provider]:checked").value];
@@ -230,6 +281,7 @@ function showSnapshots(snapshots) {
 async function refresh() {
   try {
     const status = await api("GET", "/api/setup");
+    fillTimeZones(status);
     if (status.server_name && !$("server-name").value) {
       $("server-name").value = status.server_name;
       showServerName();
@@ -279,7 +331,11 @@ for (const button of document.querySelectorAll("[data-back]")) {
 $("server-name").addEventListener("input", showServerName);
 
 $("name").addEventListener("submit", (event) => busy(event, async () => {
-  await api("POST", "/api/setup/server-name", { name: $("server-name").value });
+  await api("POST", "/api/setup/server-name", {
+    name: $("server-name").value,
+    // Left out if the list couldn't be filled, so the server keeps its own.
+    time_zone: $("time-zone").value || undefined,
+  });
   showServerName();
   show("address");
 }));

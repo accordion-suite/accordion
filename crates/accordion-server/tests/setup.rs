@@ -10,6 +10,7 @@ use accordion_core::backup::{self, Backup, Place};
 use accordion_core::db::Database;
 use accordion_core::identity::{Identity, NewUser};
 use accordion_core::storage::Storage;
+use accordion_core::time_zone::TimeZones;
 use accordion_gateway::Peer;
 use accordion_gateway::certificates::{Authority, Settings};
 use accordion_server::server_name::ServerNames;
@@ -28,7 +29,8 @@ async fn start(open_window: bool) -> (tempfile::TempDir, Arc<Setup>, Identity, S
     let dir = tempfile::tempdir().unwrap();
     let db = Database::open(&dir.path().join("accordion.db")).unwrap();
     let identity = Identity::new(db.clone()).await.unwrap();
-    let server_names = ServerNames::open(db).await.unwrap();
+    let server_names = ServerNames::open(db.clone()).await.unwrap();
+    let time_zones = TimeZones::open(db).await.unwrap();
     let (setup, _) = Setup::start(SetupOptions {
         data_dir: dir.path().to_owned(),
         gateway_dir: dir.path().join("gateway"),
@@ -38,6 +40,7 @@ async fn start(open_window: bool) -> (tempfile::TempDir, Arc<Setup>, Identity, S
         address: None,
         backup: None,
         server_names: server_names.clone(),
+        time_zones,
     })
     .unwrap();
     (dir, setup, identity, server_names)
@@ -268,8 +271,44 @@ async fn claiming_needs_the_code_and_unlocks_progress() {
     assert_eq!(status, StatusCode::NO_CONTENT);
     let (_, body) = call_claimed(&app, "GET", "/api/setup", &token, Value::Null).await;
     assert_eq!(body["server_name"], "Riverside");
+    // No time zone came with the name, so the computer's is still in use,
+    // and the page has it to start from.
+    assert_eq!(body["time_zone_chosen"], false);
+    assert!(body["time_zone"].is_string());
     let (_, body) = call(&app, "GET", "accordion.local", "/api/setup", Value::Null).await;
     assert_eq!(body.get("server_name"), None);
+    assert_eq!(body.get("time_zone"), None);
+
+    // The same step takes the time zone. One Accordion doesn't know keeps
+    // the name as it was too.
+    let (status, body) = call_claimed(
+        &app,
+        "POST",
+        "/api/setup/server-name",
+        &token,
+        json!({ "name": "Hillside", "time_zone": "Mars/Olympus_Mons" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        body["error"],
+        "Accordion doesn't know the time zone Mars/Olympus_Mons. Choose one from the list."
+    );
+    let (_, body) = call_claimed(&app, "GET", "/api/setup", &token, Value::Null).await;
+    assert_eq!(body["server_name"], "Riverside");
+    assert_eq!(body["time_zone_chosen"], false);
+    let (status, _) = call_claimed(
+        &app,
+        "POST",
+        "/api/setup/server-name",
+        &token,
+        json!({ "name": "Riverside", "time_zone": "Australia/Perth" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, body) = call_claimed(&app, "GET", "/api/setup", &token, Value::Null).await;
+    assert_eq!(body["time_zone"], "Australia/Perth");
+    assert_eq!(body["time_zone_chosen"], true);
 
     // The address step needs a claim, and checks the address before going
     // online.
@@ -317,6 +356,7 @@ async fn the_owner_step_creates_one_owner_and_signs_them_in() {
             web: None,
             takeout: None,
             server_name: Some(server_names),
+            time_zones: None,
         },
         &site,
     )
@@ -427,6 +467,9 @@ async fn the_wizard_restores_a_backup_and_starts_again() {
         address: None,
         backup: Some(backup),
         server_names: ServerNames::open(Database::open(&services.path().join("names.db")).unwrap())
+            .await
+            .unwrap(),
+        time_zones: TimeZones::open(Database::open(&services.path().join("zones.db")).unwrap())
             .await
             .unwrap(),
     })
