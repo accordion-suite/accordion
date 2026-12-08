@@ -5,7 +5,7 @@ version = 4
 [[package]]
 name = "accordion-core"
 version = "0.1.0"
-source = "git+https://github.com/accordion-suite/accordion-core#30fd30f185e6af54be57470d8f16b42fbc42d902"
+source = "git+https://github.com/accordion-suite/accordion-core#eaeb6f6b5349acffa8a05bbac3575e19d03ec009"
 dependencies = [
  "accordion-sandbox",
  "accordion-types",
@@ -37,7 +37,7 @@ dependencies = [
 [[package]]
 name = "accordion-docs"
 version = "0.1.0"
-source = "git+https://github.com/accordion-suite/accordion-docs#4bb164f13748349805e9eaad1936b504a306f13b"
+source = "git+https://github.com/accordion-suite/accordion-docs#d25344b199d064e21b609dd8a3ae65c5044ea2eb"
 dependencies = [
  "accordion-core",
  "accordion-module",
@@ -63,7 +63,7 @@ dependencies = [
 [[package]]
 name = "accordion-drive"
 version = "0.1.0"
-source = "git+https://github.com/accordion-suite/accordion-drive#c4e2f22517d071df3e386642d3109206029701f8"
+source = "git+https://github.com/accordion-suite/accordion-drive#bd8d6a0f543cc14b9f1ac97c997fecb52b655fe1"
 dependencies = [
  "accordion-core",
  "accordion-module",
@@ -87,7 +87,7 @@ dependencies = [
 [[package]]
 name = "accordion-gateway"
 version = "0.1.0"
-source = "git+https://github.com/accordion-suite/accordion-gateway#53e61e3406ebf23fe599d132c144c7d90c4960c1"
+source = "git+https://github.com/accordion-suite/accordion-gateway#21ba5f97de4c5717ee217b59d3b3e258eafa22e3"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -118,7 +118,7 @@ dependencies = [
 [[package]]
 name = "accordion-module"
 version = "0.1.0"
-source = "git+https://github.com/accordion-suite/accordion-core#30fd30f185e6af54be57470d8f16b42fbc42d902"
+source = "git+https://github.com/accordion-suite/accordion-core#eaeb6f6b5349acffa8a05bbac3575e19d03ec009"
 dependencies = [
  "accordion-core",
  "accordion-types",
@@ -132,7 +132,7 @@ dependencies = [
 [[package]]
 name = "accordion-notes"
 version = "0.1.0"
-source = "git+https://github.com/accordion-suite/accordion-notes#879844963fa2bbd1248eed3d9732a8c11e0e03aa"
+source = "git+https://github.com/accordion-suite/accordion-notes#c1f80bfc0dd98697fbc540f4a4ed221518f2e321"
 dependencies = [
  "accordion-core",
  "accordion-module",
@@ -150,7 +150,7 @@ dependencies = [
 [[package]]
 name = "accordion-sandbox"
 version = "0.1.0"
-source = "git+https://github.com/accordion-suite/accordion-core#30fd30f185e6af54be57470d8f16b42fbc42d902"
+source = "git+https://github.com/accordion-suite/accordion-core#eaeb6f6b5349acffa8a05bbac3575e19d03ec009"
 dependencies = [
  "landlock",
  "libc",
@@ -202,7 +202,7 @@ dependencies = [
 [[package]]
 name = "accordion-sync"
 version = "0.1.0"
-source = "git+https://github.com/accordion-suite/accordion-core#30fd30f185e6af54be57470d8f16b42fbc42d902"
+source = "git+https://github.com/accordion-suite/accordion-core#eaeb6f6b5349acffa8a05bbac3575e19d03ec009"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -231,7 +231,7 @@ dependencies = [
 [[package]]
 name = "accordion-types"
 version = "0.1.0"
-source = "git+https://github.com/accordion-suite/accordion-core#30fd30f185e6af54be57470d8f16b42fbc42d902"
+source = "git+https://github.com/accordion-suite/accordion-core#eaeb6f6b5349acffa8a05bbac3575e19d03ec009"
 dependencies = [
  "serde",
  "uuid",
@@ -778,7 +778,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d045de693cb712d0b22c6a64be5b953f67b3ce00ab5ad3dd5d8b441886ab8e1a"
 dependencies = [
  "quote",
- "syn 2.0.119",
+ "syn 3.0.9",
 ]
 
 [[package]]
