@@ -392,7 +392,11 @@ impl LinkSharing {
     /// stopped first.
     async fn until_on<S: Future<Output = ()>>(&self, stopped: S) -> bool {
         let mut saved = self.saved.subscribe();
+        // While stopping with link sharing on, both are ready. Without
+        // `biased`, select picks one at random, so the loops that call this
+        // would start the listener or the renewer again a few times first.
         tokio::select! {
+            biased;
             () = stopped => false,
             on = saved.wait_for(|saved| saved.as_ref().is_some_and(|saved| saved.on)) => on.is_ok(),
         }
@@ -822,5 +826,21 @@ mod tests {
         let named = Origin::Named("f8q2m.ourhome.dedyn.io".into());
         assert_eq!(named.with_port(443), "https://f8q2m.ourhome.dedyn.io");
         assert_eq!(named.with_port(8443), "https://f8q2m.ourhome.dedyn.io:8443");
+    }
+
+    #[tokio::test]
+    async fn stopping_wins_over_link_sharing_being_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Database::open(&dir.path().join("accordion.db")).unwrap();
+        let links = LinkSharing::open(db).await.unwrap();
+        links.saved.send_modify(|saved| {
+            if let Some(saved) = saved {
+                saved.on = true;
+            }
+        });
+        // Picking at random would return true about half the time.
+        for _ in 0..200 {
+            assert!(!links.until_on(std::future::ready(())).await);
+        }
     }
 }
