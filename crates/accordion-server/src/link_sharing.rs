@@ -24,9 +24,7 @@ use accordion_gateway::certificates::{CertificateStatus, Renewer, Settings};
 use accordion_gateway::dns::{Provider, ProviderKind};
 use accordion_gateway::endpoint::{EndpointInput, EndpointPublisher, EndpointStatus};
 use accordion_gateway::host::reject_unknown_hosts;
-use accordion_gateway::port_mapping::{
-    Forward, PortMapper, PortStatus, Protocol, Router as HomeRouter,
-};
+use accordion_gateway::port_mapping::{Forward, PortMapper, PortStatus, Protocol};
 use accordion_gateway::tls::{self, CertStore};
 use accordion_module::{ApiError, Authenticated};
 use accordion_types::Role;
@@ -93,7 +91,6 @@ struct Running {
     certificate: watch::Receiver<CertificateStatus>,
     router: watch::Receiver<PortStatus>,
     record: watch::Receiver<EndpointStatus>,
-    router_address: Option<IpAddr>,
 }
 
 /// Whether the link listener is up, or why it isn't.
@@ -204,14 +201,13 @@ impl LinkSharing {
         let certificate = certificate_status.subscribe();
         let certs = CertStore::new();
 
-        let (named, origin, app, router, mapper, publisher, renewing) = match site {
+        let (named, origin, app, mapper, publisher, renewing) = match site {
             Site::Named {
                 settings,
                 gateway_dir,
             } => {
                 let links_name = format!("{label}.{}", settings.name);
-                let router = HomeRouter::find();
-                let mapper = PortMapper::new(router, Protocol::Tcp, forward_receiver);
+                let mapper = PortMapper::new(Protocol::Tcp, forward_receiver);
                 let publisher = Provider::new(settings.provider, settings.token.clone())
                     .ok()
                     .map(|dns| EndpointPublisher::new(dns, input_receiver));
@@ -223,7 +219,6 @@ impl LinkSharing {
                     Some((links_name.clone(), settings.provider)),
                     Origin::Named(links_name),
                     app,
-                    router,
                     Some(mapper),
                     publisher,
                     Some((settings, gateway_dir)),
@@ -247,7 +242,6 @@ impl LinkSharing {
                     None,
                     None,
                     None,
-                    None,
                 )
             }
         };
@@ -265,7 +259,6 @@ impl LinkSharing {
                 || watch::channel(EndpointStatus::default()).1,
                 EndpointPublisher::status,
             ),
-            router_address: router.map(|router| router.pcp.ip()),
         };
         let links_name = running.named.as_ref().map(|(name, _)| name.clone());
         let router_status = running.router.clone();
@@ -527,7 +520,7 @@ impl LinkSharing {
         let certificate = running.certificate.borrow();
         Some(LinkNetwork {
             name: name.clone(),
-            router: running.router_address.map(|address| address.to_string()),
+            router: router.router.map(|address| address.to_string()),
             router_last: last(
                 router.last_attempt,
                 router.mapping.is_some(),

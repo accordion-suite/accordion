@@ -30,9 +30,7 @@ use accordion_gateway::ServerName;
 use accordion_gateway::address::AddressSource;
 use accordion_gateway::dns::{Provider, ProviderKind};
 use accordion_gateway::endpoint::{EndpointInput, EndpointPublisher, EndpointStatus};
-use accordion_gateway::port_mapping::{
-    Forward, PortMapper, PortStatus, Protocol, Router as HomeRouter,
-};
+use accordion_gateway::port_mapping::{Forward, PortMapper, PortStatus, Protocol};
 use accordion_gateway::tunnel::{
     Accepted, DEFAULT_PORT, DevicePeer, DeviceSetup, Key, Listeners, Network, PublicKey,
     RemoteTunnel, TunnelConfig, TunnelStatus,
@@ -138,8 +136,6 @@ struct Running {
     tunnel: watch::Receiver<TunnelStatus>,
     router: watch::Receiver<PortStatus>,
     record: watch::Receiver<EndpointStatus>,
-    /// The router's address, for the Network page.
-    router_address: Option<IpAddr>,
 }
 
 /// The server's address on the home network, or why it's not known.
@@ -312,21 +308,19 @@ impl RemoteAccess {
             .borrow()
             .as_ref()
             .map_or_else(random_label, |saved| saved.label.clone());
-        let (name, endpoint, router, mapper, publisher) = match site {
+        let (name, endpoint, mapper, publisher) = match site {
             Site::Named { name, dns } => {
-                let router = HomeRouter::find();
-                let mapper = PortMapper::new(router, Protocol::Udp, port_receiver);
+                let mapper = PortMapper::new(Protocol::Udp, port_receiver);
                 let provider = dns.kind();
                 let publisher = EndpointPublisher::new(*dns, endpoint_receiver);
                 (
                     Some((name.clone(), provider)),
                     Some(format!("{label}.{name}")),
-                    router,
                     Some(mapper),
                     Some(publisher),
                 )
             }
-            Site::Unnamed => (None, None, None, None, None),
+            Site::Unnamed => (None, None, None, None),
         };
         let running = Running {
             name,
@@ -345,7 +339,6 @@ impl RemoteAccess {
                 || watch::channel(EndpointStatus::default()).1,
                 EndpointPublisher::status,
             ),
-            router_address: router.map(|router| router.pcp.ip()),
         };
         let drive = Drive {
             access: self.clone(),
@@ -412,7 +405,7 @@ impl RemoteAccess {
         let router = running.router.borrow();
         let record = running.record.borrow();
         Some(RemoteNetwork {
-            router: running.router_address.map(|address| address.to_string()),
+            router: router.router.map(|address| address.to_string()),
             router_last: router.last_attempt.map(|at| crate::connections::LastView {
                 at: crate::connections::millis(at),
                 ok: router.mapping.is_some(),
