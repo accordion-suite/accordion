@@ -87,7 +87,7 @@ dependencies = [
 [[package]]
 name = "accordion-gateway"
 version = "0.1.0"
-source = "git+https://github.com/accordion-suite/accordion-gateway#21ba5f97de4c5717ee217b59d3b3e258eafa22e3"
+source = "git+https://github.com/accordion-suite/accordion-gateway#065171a4250864734fc311a2a3acd1eccb831726"
 dependencies = [
  "axum",
  "base64 0.23.1",
