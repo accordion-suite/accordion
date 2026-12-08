@@ -20,7 +20,7 @@ Planned work needs the same thing:
 
 Some pieces exist already:
 
-- **The gateway** serves HTTP/2 and HTTP/1.1, and passes WebSocket upgrades through. When the server stops, it gives open connections 10 seconds to finish, then closes them.
+- **The gateway** serves HTTP/2 and HTTP/1.1, and passes WebSocket upgrades through. When the server stops, it gives connections with a request in flight 10 seconds to finish, then closes them. A connection with nothing in flight gets one second to say goodbye. Since December 8, 2026, that second replaces the full 10, after a client that had gone without closing, such as a laptop asleep, held every restart for the whole wait.
 - **[Decision 3](0003-sessions-and-tokens.md)** chose server-side sessions partly so that signing out could close a session's WebSockets and push connections at once, since one process holds them all.
 - **[Decision 18](0018-the-event-log.md)** said the event log is what a push channel would send.
 

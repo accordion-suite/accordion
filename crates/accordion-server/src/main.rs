@@ -1,5 +1,4 @@
 use std::error::Error;
-use std::future::IntoFuture;
 use std::io::{self, BufRead, IsTerminal, Write};
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
@@ -17,13 +16,13 @@ use accordion_core::takeout::{self, Imports, Takeout};
 use accordion_core::texts::{self, Texts};
 use accordion_core::thumbnails::{self, Thumbnails, Tools};
 use accordion_core::transcripts::{self, Transcripts};
+use accordion_gateway::ServerName;
 use accordion_gateway::address::{AddressPublisher, AddressSource};
 use accordion_gateway::certificates::{Authority, Renewer, Settings};
 use accordion_gateway::dns::{Provider, ProviderKind};
 use accordion_gateway::local_name::{LOCAL_NAME, LocalName, LocalNameStatus};
 use accordion_gateway::redirect::redirect_to_https;
 use accordion_gateway::tls::{self, CertStore};
-use accordion_gateway::{Peer, ServerName};
 use accordion_module::{Services, Stopping};
 use accordion_server::connections::Switches;
 use accordion_server::health::{Health, NameHealth, TranscriptHealth};
@@ -474,21 +473,21 @@ async fn serve() -> Result<Served, Box<dyn Error>> {
                     setup.display_code()
                 );
             }
-            let redirect = axum::serve(http, redirect_to_https(settings.name.clone(), https_port))
-                .with_graceful_shutdown(until_stopped())
-                .into_future();
+            let redirect = tls::serve_plain(
+                http,
+                redirect_to_https(settings.name.clone(), https_port),
+                until_stopped(),
+            );
             (settings, tokio::spawn(redirect))
         }
         (None, Some((setup, mut named))) => {
             log_wizard(&setup, http.local_addr()?.port());
             let mut restored = setup.restored();
-            let wizard = axum::serve(
+            let wizard = tokio::spawn(tls::serve_plain(
                 http,
-                setup::wizard_router(setup).into_make_service_with_connect_info::<Peer>(),
-            )
-            .with_graceful_shutdown(until_stopped())
-            .into_future();
-            let wizard = tokio::spawn(wizard);
+                setup::wizard_router(setup),
+                until_stopped(),
+            ));
             let named = async { named.wait_for(Option::is_some).await.ok()?.clone() };
             let restored = async { restored.wait_for(|&restored| restored).await.is_ok() };
             let served = tokio::select! {
@@ -500,7 +499,7 @@ async fn serve() -> Result<Served, Box<dyn Error>> {
                 Err(settings) => (settings, wizard),
                 Ok(served) => {
                     let _ = stop.send(true);
-                    wizard.await??;
+                    wizard.await?;
                     if let Some(local_name) = local_name {
                         local_name.await?;
                     }
@@ -522,7 +521,7 @@ async fn serve() -> Result<Served, Box<dyn Error>> {
         until_stopped,
     )
     .await?;
-    port_80.await??;
+    port_80.await?;
     if let Some(local_name) = local_name {
         local_name.await?;
     }
@@ -681,18 +680,14 @@ where
             work.await;
         }
     };
-    let (served, (), (), ()) = tokio::join!(
-        axum::serve(
-            listener,
-            app.clone().into_make_service_with_connect_info::<Peer>()
-        )
-        .with_graceful_shutdown(until_stopped())
-        .into_future(),
+    // The gateway's listener, as for HTTPS, so stopping doesn't wait on a
+    // connection whose other end is gone.
+    tokio::join!(
+        tls::serve_plain(listener, app.clone(), until_stopped()),
         tunnel_server,
         remote_work,
         links_work,
     );
-    served?;
     Ok(())
 }
 
