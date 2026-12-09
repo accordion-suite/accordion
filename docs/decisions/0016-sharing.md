@@ -131,6 +131,8 @@ Shared drives come later, as their own decision, once identity has groups. The r
   A third level, **Commenter**, came with comments in Docs on November 25, 2026 ([decision 30](0030-documents-and-co-editing.md)). It sits between the two: a commenter views and comments where there are comments, and is a viewer everywhere else. Drive offers it for documents, and sync tells devices "viewer".
 - **A share on a folder covers everything inside it,** including what's added later. Someone's access to an item is the highest level any share gives them, on the item or a folder above it.
 - **Only the owner shares and changes access,** at first. Google Drive lets editors share too, but families rarely need it, and one person in charge is easier to explain. The owner stays the owner; giving a file to someone else comes later.
+
+  A fourth level, **Manager**, came on December 9, 2026 ([decision 35](0035-groups-and-shared-drives.md)): an editor who also shares the item, below manager. Only the owner makes managers or changes their access.
 - **Removing someone works on their next request,** in the web app and over WebDAV.
 - **Editors move items only inside the owner's tree.** Moving something out of a shared folder, which only the owner can do, ends access through that folder. To keep their own copy, people use **Make a copy**, which counts against their own quota.
 - **What an editor moves to the trash goes to the owner's trash.** Only the owner can empty it or delete forever.

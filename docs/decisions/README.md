@@ -38,7 +38,7 @@ Each file in this folder records one significant decision about how Accordion is
 | [32](0032-a-place-for-each-apps-files.md) | A place for each app's files | Accepted |
 | [33](0033-transcribing-voice-memos.md) | Transcribing voice memos | Accepted |
 | [34](0034-importing-from-google-takeout.md) | Importing from Google Takeout | Accepted |
-| [35](0035-groups-and-shared-drives.md) | Groups and shared drives | Accepted |
+| [35](0035-groups-and-shared-drives.md) | Groups and shared folders | Accepted |
 | [36](0036-styles-and-colors.md) | Styles and colors | Accepted |
 | [37](0037-profile-pictures.md) | Profile pictures | Accepted |
 | [38](0038-color-vision.md) | Color vision | Accepted |

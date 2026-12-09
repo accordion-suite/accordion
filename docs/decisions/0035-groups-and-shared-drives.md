@@ -1,6 +1,6 @@
-# 35. Groups and shared drives
+# 35. Groups and shared folders
 
-- **Status:** Accepted
+- **Status:** Accepted. Shared drives dropped December 9, 2026, for shared folder features.
 - **Date:** December 2, 2026
 
 ## Context
@@ -21,9 +21,9 @@ The problem shared drives solve shows up as soon as a family shares a folder. A 
 
 ## Decision drivers
 
-1. **Obvious to families.** A "Family" drive everyone can use, without anyone having to own it.
-2. **Nobody owns the shared files.** People come and go without anything being handed over.
-3. **One access check.** Groups and shared drives go through core's existing check, so every module and every way in gets them for free.
+1. **Obvious to families.** A "Family" folder everyone can use.
+2. **Shared files outlive the people who use them.** People come and go without what they added being lost.
+3. **One access check.** Groups and what shared folders gain go through core's existing check, so every module and every way in gets them for free.
 4. **Familiar.** People who've used Google Drive's shared drives and groups should find no surprises.
 5. **Scales from a family to a small team.** Up to 25 people, as the spec says.
 6. **One developer.** Reuse what storage already does for owners.
@@ -41,8 +41,7 @@ The problem shared drives solve shows up as soon as a family shares a folder. A 
 
 - **A group receives a share the same way a person does.** Sharing a folder with "Kids" as viewers gives each of them viewer access, and someone who joins the group later gets it too. Someone who leaves loses it on their next request, as when a share is removed.
 - **Someone's access is still the highest level any share gives them,** whether to them directly or to a group they're in. Removing a person's own share doesn't remove what a group gives them, so the **Share** dialog says when someone also has access through a group.
-- **Groups are members of shared drives,** as people are (below).
-- **Deleting a group removes what it was given:** its shares and its places in shared drives. Before deleting, the admin sees how many items are shared with the group, and later which drives it's in. Only the count, since an admin can't otherwise see other people's file names.
+- **Deleting a group removes what it was given:** its shares. Before deleting, the admin sees how many items are shared with the group. Only the count, since an admin can't otherwise see other people's file names.
 - **Sharing with a group rings each member's bell,** apart from whoever shared it, and the item's owner. **Shared with me** lists each item once, at the highest level any share gives, and names the group when that's how it reached someone.
 
 ### Options: where a group's share is stored
@@ -60,115 +59,63 @@ The problem shared drives solve shows up as soon as a family shares a folder. A 
 
 ## Shared drives
 
-### Options: who owns a shared drive's files
+**Dropped December 9, 2026, before anything shipped.** This decision first chose shared drives that own their files: each drive an account of its own, with Manager, Editor, Commenter, and Viewer roles for people and groups. Step 3 built that in core. The code is kept on a local branch, `shared-drives-set-aside`, in core and Drive, and this decision as first accepted is in the suite's history.
 
-**Option A: the drive owns them.** A shared drive is its own owner, with its own top folder, storage limit, and trash. People and groups are its members, each with a role.
+### Why
 
-- **Nothing to hand over.** When someone leaves the drive, or their account is deleted, what they added stays.
-- **Storage stays fair.** What members add counts toward the drive's limit, not toward a person's.
-- **Matches Google Drive,** whose shared drives work this way.
-- **The biggest change:** storage assumes every owner is a person.
+- **A drive's storage needs a person's limit anyway.** A drive with no limit of its own let anyone get around theirs: make more drives, or move their files into one. Counting a drive toward the person who made it closes that, but then a drive's storage works as a shared folder's does.
+- **Accordion's shared folders don't have Google's problem.** In Google Drive, each file in a shared folder belongs to whoever uploaded it, so files leave with their uploader. In Accordion, everything in a folder belongs to the folder's owner, and deleting an account gives its files to someone an admin chooses ([decision 16](0016-sharing.md)).
+- **What was left costs less on shared folders.** Drives still differed in four ways: more than one person in charge, keeping going when someone leaves, editors restoring what's deleted, and a place of its own in Drive. Three fit shared folders (below) without a hidden account per drive, an in-place edit to the accounts table, moves between owners, and drives' own rules for storage, sync, and leaving. The fourth turned out not to be needed (see **The trash stays the owner's**).
+- **Accordion is for households and small teams.** Drives nobody owns matter most in a large organization where people come and go. They can come back if someone asks.
 
-**Option B: a person owns it, shared with a group.** A shared drive is a folder in someone's My Drive, shared with a group as editors, with a different icon.
+### Shared folders instead
 
-- **Almost no new code:** it's sharing with a group.
-- **Has every problem shared drives are meant to solve:** the person who made it pays for everything in it, gets everyone's deletions in their trash, and has to hand it over when they leave.
+- **A Manager share level,** above Editor, for people and groups: everything an editor can do, plus share the folder and stop sharing it, below manager. Only the owner makes managers or changes their access, as the developer chose on December 9, 2026. The owner alone transfers ownership and moves or deletes the folder itself.
+- **Transfer ownership,** as in Google Drive. The owner offers a file or folder to someone, who accepts it if they have room. Shares stay. With it, a family folder passes on without an admin.
+- **Shortcuts in My Drive,** as in Google Drive, so a shared folder sits beside your own.
 
-**Option C: the group owns it.** Each shared drive belongs to one group, and the group's members can edit it.
+Storage stays as it is: a shared folder counts toward its owner's limit, whoever adds to it. Each feature's details are settled when its step starts.
 
-- **Simple to explain,** but one group per drive is rigid. A drive for the parents with the kids able to view needs two levels, which one group can't give.
-- **Same storage change as option A.**
+### The trash stays the owner's
 
-**Recommendation: option A.** Option B is a shared folder with a new name. Option C is option A with less flexibility and the same cost.
+Editors can move anything in a shared folder to the trash, and it goes to the owner's trash. Only the owner restores it or deletes it for good, and Activity shows who deleted what. This is how Proton Drive works. Google Drive is stricter: editors can't trash files they don't own. Editors restoring from a shared folder's trash was planned as a step of its own, then dropped on December 9, 2026, since neither offers it and it would add a second kind of item to everyone's trash.
 
-### How a drive owns its files
-
-Storage already keeps quotas, the trash, versions, places, the plain view, and sync by owner. To reuse all of it, **each shared drive gets an owner of its own:** a row in identity's accounts with a new role, `drive`, that never has a password, can't sign in, and is left out of every list of people. The drive's top folder is that owner's My Drive.
-
-- **The alternative,** an owner that's either a person or a drive in every storage table, is cleaner on paper. But it changes about 40 queries in core's storage, plus Drive's, and every one is a chance to leak access.
-- **The risk of this way** is a list that forgets to leave drives out, so "Family" shows up as a person to share with. Identity's lists leave them out by default, and a test checks every list of people.
-- **Owner-only actions** (sharing, emptying the trash, and so on) are allowed by the person's role in the drive, not by being the owner. Core's access check answers "owner" for a drive's managers, so modules that already ask it need no change. The few places in Drive that compare owners directly change to ask the check.
-
-### Roles in a drive
-
-Each member, a person or a group, has one role. Someone in several of a drive's groups gets the highest.
-
-| Role | Can |
-|---|---|
-| **Manager** | Everything an editor can, plus add and remove members, change roles, share items with people outside the drive, rename and delete the drive, and empty its trash. |
-| **Editor** | Add, edit, rename, and move items inside the drive, move them to the trash, and restore from the trash. |
-| **Commenter** | View, and comment where there are comments, such as Docs. |
-| **Viewer** | Open, download, and copy to their own My Drive. |
-
-Google Drive also has a Contributor, who can add but not delete. Families rarely need the difference, so it isn't here.
-
-### Making and managing drives
-
-- **Anyone except guests can make a shared drive,** and becomes its first manager. In a family, a teenager making a drive for a school project shouldn't need an admin.
-- **A drive always has at least one manager.** Removing or demoting the last one is refused. If the last manager's account is deleted, the drive's management passes to the server's admins, and the admin log says so.
-- **Admins see every drive** in a **Shared drives** card on the **People** page, with its members and size, and can make themselves a manager. They can't see a drive's files without doing that, and doing it is recorded.
-- **Each drive can have a storage limit,** set by an admin, as people have. With none, it has no limit, as people's accounts have today.
-- **Deleting a drive needs it empty,** including its trash, as in Google Drive. A whole drive's files never disappear in one step.
-
-### Files in a drive
-
-- **Moving items into a drive gives them to the drive.** Only their owner can do it, and Drive asks first, naming who gains access, as moves into shared folders do today ([decision 32](0032-a-place-for-each-apps-files.md)). Shares the items had stay.
-- **Moving items out of a drive** into someone's My Drive needs a manager, and gives the items to that person. Editors can **Make a copy** instead.
-- **Each drive has its own trash.** Editors and managers see it and restore from it. Managers delete forever and empty it. Items stay in it as long as in people's trash.
-- **Sharing an item inside a drive** with someone outside it works as today's sharing, done by a manager. So do links, unless the admin has turned links off.
-- **Members who leave** lose access on their next request. What they added stays.
-
-### Where drives appear
-
-- **Drive:** a **Shared drives** heading in the sidebar lists each drive the person is in, under the places. Opening one works like My Drive. A **New shared drive** button and a drive's **Manage members** dialog sit there too.
-- **Search, Recent, and Starred** include drives' files, with paths such as "Family > Holidays".
-- **Docs** lists documents in drives too, and can make a new document in one. **Notes** reads only each person's own Notes place, as now.
-- **The desktop app** syncs each drive as its own folder, under `Shared drives`, beside `My Drive` and `Shared with me`.
-- **WebDAV** serves each drive at `/dav/drives/<name>`, beside `/dav/drive`, `/dav/shared`, and `/dav/places`.
-- **The plain view** shows each drive under `shared/<drive name>/`, as [decision 6](0006-file-storage.md) planned.
-- **Backups** need no change, since drives are ordinary storage.
-
-### Notices and logs
-
-- **The bell** tells someone when they're added to a drive or a group, until Mail can send a message.
-- **The admin log** records groups made, renamed, and deleted, and members added and removed; drives made, renamed, and deleted; members and roles in each drive; and admins making themselves managers.
-- **A drive's own activity** shows its files' changes, as a folder's does today.
+A rule that lets someone delete their own upload until it's changed, as Proton Drive has, waits for upload-only links. Today only editors upload, and they can already delete.
 
 ## Build order
 
 1. **Groups:** identity's tables, the **Everyone** group, the **Groups** card, the admin log, and the bell. Built December 2, 2026.
 2. **Sharing with a group:** the second shares table, the access check, groups in the **Share** dialog, and **Shared with me** naming the group. Built December 2, 2026.
-3. **Shared drives in core:** drive owners, roles, the access check, storage limits, each drive's trash, moving in and out, and the logs.
-4. **Shared drives in Drive and the web app:** the sidebar, making a drive, managing members, the trash, and the admins' **Shared drives** card.
-5. **Computers:** sync, the desktop app's `Shared drives` folder, WebDAV, and the plain view.
-6. **Docs:** documents in drives, and new documents in a drive.
+3. **Shared drives in core.** Built December 9, 2026, and set aside the same day (see **Shared drives** above).
+4. **A Manager share level.** Built December 9, 2026:
+   - **Core.** `ShareLevel::Manager` and `Access::Manager`, between Editor and Owner. Storage's migration 13 makes both shares tables again with the new level, as migration 9 did for Commenter. Core checks who shares: the owner may do anything, a manager may give, change, and remove shares below manager, and only the owner stops sharing with everyone at once. Anyone else gets "Only the owner or a manager can share this", or "not found" if they can't open it. Managers see sharing in an item's activity, but not what's deleted.
+   - **Drive.** The sharing addresses take managers, and managers remove any link. Item views say `manager` and carry `owner_id`. Sync tells devices `editor`, since older apps don't know the level. Everything owner-only stays so: the trash, deleting for good, and stopping sharing with everyone.
+   - **Docs and Notes.** Docs says `manager`. Notes says `editor`, since a manager shares a note from Drive.
+   - **The web app.** The **Share** dialog offers **Manager** to the owner only. A manager sees the owner and can't change other managers' rows, or their own. The details panel lists who has access for managers too.
+5. **Transfer ownership,** with request access, since both are about who has an item.
+6. **Shortcuts in My Drive.**
 
-Each step ships on its own. Steps 1 and 2 are useful without drives.
+Each step ships on its own.
 
 ## Testing
 
-- **Core:** a group's share reaches its members, and joining or leaving changes access on the next check. The highest level wins across people's and groups' shares. **Everyone** follows accounts being added, turned off, and deleted. A drive's roles, its last manager, its storage limit, its trash, and moving in and out, with what stays shared.
-- **Lists of people:** every list identity offers leaves drives out, and the test fails when a new list is added without saying.
-- **Drive's access test** ([decision 16](0016-sharing.md)) gains every drive role, a member through a group, and someone outside the drive, for every address and WebDAV method.
-- **Sync:** a new member's devices get the drive, and a member who leaves stops getting changes.
-- **The web app:** the **Groups** card, groups in the **Share** dialog, making a drive, members, and the trash.
+- **Core:** a group's share reaches its members, and joining or leaving changes access on the next check. The highest level wins across people's and groups' shares. **Everyone** follows accounts being added, turned off, and deleted. A manager's rights and their limits, and transfers, with what stays shared.
+- **Drive's access test** ([decision 16](0016-sharing.md)) gains the Manager level, for a person and through a group, for every address and WebDAV method.
+- **The web app:** the **Groups** card, groups in the **Share** dialog, managers, transfers, and shortcuts.
 
 ## Revisit this decision if
 
 - Teams ask for group managers, or for modules turned on per group.
-- Families want a role that can add but not delete.
-- Drive owners as accounts cause more leaks than expected.
+- Families want a role that can add but not delete, or editors want to restore what's deleted from a shared folder.
+- Someone asks for drives nobody owns, such as a team where people come and go often. Start from the `shared-drives-set-aside` branches.
 
 ## Consequences
 
-- **Core:** identity gains groups, their members, and the `drive` role, which every list of people leaves out. Storage gains groups' shares, drives with roles and limits, each drive's trash, and moves in and out of drives. The access check reads groups and roles.
-- **The server:** the **Groups** and **Shared drives** cards' API, and drives in sync and the plain view.
-- **Drive:** the sidebar, drive pages, the trash, and the few owner comparisons changed to ask the access check. WebDAV gains `/dav/drives/`.
-- **Docs:** lists and new documents in drives.
-- **The desktop app:** a `Shared drives` folder.
+- **Core:** identity gains groups and their members. Storage gains groups' shares, the Manager level, transfers, and shortcuts. The access check reads groups.
+- **The server:** the **Groups** card's API.
+- **Drive:** groups and managers in sharing, transfers, and shortcuts.
 - **Decision 16:** its open question about who sees whom gets groups, and its revisit note about groups is answered here.
 
 ## Open questions
 
-- **Whether managers can share outside a drive** by default, or only when an admin allows it, as Google Drive offers.
 - **Turning modules on per group,** from decision 7.
