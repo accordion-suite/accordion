@@ -71,7 +71,7 @@ The problem shared drives solve shows up as soon as a family shares a folder. A 
 ### Shared folders instead
 
 - **A Manager share level,** above Editor, for people and groups: everything an editor can do, plus share the folder and stop sharing it, below manager. Only the owner makes managers or changes their access, as the developer chose on December 9, 2026. The owner alone transfers ownership and moves or deletes the folder itself.
-- **Transfer ownership,** as in Google Drive. The owner offers a file or folder to someone, who accepts it if they have room. Shares stay. With it, a family folder passes on without an admin.
+- **Transfer ownership,** as in Google Drive. The owner offers a file or folder to someone, who accepts it if they have room. Nobody loses access. With it, a family folder passes on without an admin. Request access comes with it.
 - **Shortcuts in My Drive,** as in Google Drive, so a shared folder sits beside your own.
 
 Storage stays as it is: a shared folder counts toward its owner's limit, whoever adds to it. Each feature's details are settled when its step starts.
@@ -92,8 +92,23 @@ A rule that lets someone delete their own upload until it's changed, as Proton D
    - **Drive.** The sharing addresses take managers, and managers remove any link. Item views say `manager` and carry `owner_id`. Sync tells devices `editor`, since older apps don't know the level. Everything owner-only stays so: the trash, deleting for good, and stopping sharing with everyone.
    - **Docs and Notes.** Docs says `manager`. Notes says `editor`, since a manager shares a note from Drive.
    - **The web app.** The **Share** dialog offers **Manager** to the owner only. A manager sees the owner and can't change other managers' rows, or their own. The details panel lists who has access for managers too.
-5. **Transfer ownership,** with request access, since both are about who has an item.
+5. **Transfer ownership,** with request access, since both are about who has an item. Settled December 9, 2026, with the developer's choices (see **Transfer ownership** and **Request access** below).
 6. **Shortcuts in My Drive.**
+
+### Transfer ownership
+
+- **Offering.** On a person's row in **Share**, the owner chooses **Make owner**, as in Google Drive. Only someone the item itself is shared with can be offered it, not a group or a guest, and an item has one offer at a time. The owner sees the offer waiting and can cancel it. Moving the item to the trash or removing that person's share cancels it too.
+- **Accepting.** The person hears through the bell and chooses **Accept** or **Decline**. Accepting needs room in their storage for the item and everything inside it, every version counted. Declining tells the owner.
+- **Where it goes.** Everything in a folder tree has one owner, so the item moves into the new owner's: to the top of the same place (My Drive to My Drive, Notes to Notes, Docs to Docs), with a number after its name if that's taken. Its versions, history, and links go with it.
+- **Who keeps access.** Nobody loses it. Shares on the item stay. Shares on folders above it, to people and groups, become shares on the item at the same level, so someone who reached it through a shared folder still does. The old owner becomes an editor, as in Google Drive, and the new owner can change that. The new owner's own shares on it and inside it go, since they own it now.
+- **What stays behind.** Anything inside it that the old owner had moved to the trash stays in their trash. Restoring it puts it at the top of the same place. A note given on its own leaves its pictures and recordings behind, since they're files beside it; giving the folder they're in brings them along.
+- **Built December 9, 2026.** Core: storage migration 14 (`storage_ownership_offers`, one per item, and `storage_access_requests`), `storage/transfers.rs` (`offer_ownership`, `ownership_offer`, `ownership_offers`, `cancel_ownership_offer`, `decline_ownership`, `accept_ownership`, `request_access`, `access_requests`, `decline_access_request`), errors `OfferNeedsShare`, `GuestOwner`, `NoOffer`, and `MessageTooLong`, and events `ownership_offered`, `ownership_declined`, and `access_requested` (only the bell) and `ownership_transferred` (also in activity). An offer holds only while its owner made it, it's outside the trash, and the person still has their share; sharing answers a request, and unsharing or the trash cancels an offer. Drive: `/items/{id}/transfer` (get, offer, cancel), `/transfer/accept` and `/transfer/decline`, `/transfers`, and `/items/{id}/access-requests` (ask, list, decline), whose ask answers 202 whatever the item. The web app: **Make owner** and **Copy link** in **Share**, requests at its top, offers in **Shared with me**, `/drive/item/{id}`, and the request page in Drive, a folder's page, and Docs.
+
+### Request access
+
+- Someone signed in who opens a link to an item they can't open sees the same page whether it exists or not: they don't have access, or it doesn't exist, with **Request access** and an optional message. A request for something that doesn't exist goes nowhere, so a link never shows that an item exists. Guests can't request.
+- The owner and everyone who manages the item hear through the bell. Any of them chooses **Viewer**, **Commenter**, or **Editor**, which shares it as usual, or declines, which tells nobody. The first answer settles it for the others. Each person has one request waiting for an item, for 30 days.
+- **Share** gains **Copy link**, the item's address in Accordion, which only opens for people with access. Until now there was no such link to ask from.
 
 Each step ships on its own.
 
