@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** November 4, 2026
-- **Updated:** November 13, 2026, by [decision 28](0028-carrier-grade-nat.md): the rented relay for homes behind carrier-grade NAT is dropped.
+- **Updated:** November 13, 2026, by [decision 28](0028-carrier-grade-nat.md): the rented relay for homes behind carrier-grade NAT is dropped. December 10, 2026, by [decision 41](0041-file-drop-links-and-guests.md): links to folders can take files.
 
 ## Context
 
@@ -252,7 +252,7 @@ Option A keeps the files and who opens them inside the home, with no account any
 
 ## Open questions
 
-- **Upload links,** for collecting files from people without accounts, such as photos from wedding guests: quotas, file size limits, and what an owner reviews before the files join their Drive.
+- **Upload links,** for collecting files from people without accounts, such as photos from wedding guests: quotas, file size limits, and what an owner reviews before the files join their Drive. Settled by [decision 41](0041-file-drop-links-and-guests.md).
 - **The relay:** how it's set up, how it's updated, and whether it's a mode of the `accordion` program or its own small program.
 - **Docs and Notes by link,** read-only, once those modules exist.
 - **What the link page looks like on a phone,** with big photo folders.
