@@ -93,7 +93,7 @@ A rule that lets someone delete their own upload until it's changed, as Proton D
    - **Docs and Notes.** Docs says `manager`. Notes says `editor`, since a manager shares a note from Drive.
    - **The web app.** The **Share** dialog offers **Manager** to the owner only. A manager sees the owner and can't change other managers' rows, or their own. The details panel lists who has access for managers too.
 5. **Transfer ownership,** with request access, since both are about who has an item. Settled December 9, 2026, with the developer's choices (see **Transfer ownership** and **Request access** below).
-6. **Shortcuts in My Drive.**
+6. **Shortcuts in My Drive.** Settled December 10, 2026, with the developer's choices (see **Shortcuts** below).
 
 ### Transfer ownership
 
@@ -110,11 +110,21 @@ A rule that lets someone delete their own upload until it's changed, as Proton D
 - The owner and everyone who manages the item hear through the bell. Any of them chooses **Viewer**, **Commenter**, or **Editor**, which shares it as usual, or declines, which tells nobody. The first answer settles it for the others. Each person has one request waiting for an item, for 30 days.
 - **Share** gains **Copy link**, the item's address in Accordion, which only opens for people with access. Until now there was no such link to ask from.
 
+### Shortcuts
+
+- **What one is.** A shortcut puts an item someone can open, a file or a folder, in their own My Drive as well, as in Google Drive, so a shared folder sits beside their own. Opening one opens the item where it is. It has a name of its own, the item's name when it was added, which they can change without changing the item's.
+- **Where they go.** Only in My Drive or one of the person's own folders in it, not in apps' places or in someone else's folders. One shortcut to an item in each folder.
+- **Who sees it.** Only the person who added it. If a folder with a shortcut in it passes to someone else, the shortcut stays its maker's, and the new owner doesn't see it. Deleting an account removes its shortcuts.
+- **Losing access.** When the person can't open the item anymore (it's unshared, moved to the trash, or deleted, or they left the group that gave access), the shortcut stays, grayed out, with its name, as in Google Drive. Opening it shows the **Request access** page. It works again if access comes back.
+- **Removing one** leaves the item as it is. **Undo** puts it back for a day. A shortcut goes to the trash with the folder it's in, and is deleted with it for good.
+- **What's left out.** The Windows and Mac apps and WebDAV don't show shortcuts, since the apps already show shared items in their **Shared with me** folder. Search, Recent, and Starred list the items themselves, not shortcuts. Cutting a shortcut isn't offered, since cutting moves the item; shortcuts move by dragging or **Move**.
+- **Built December 10, 2026.** Core: `ShortcutId`, storage migration 15 (`storage_shortcuts`: maker, folder, item, name, whether it's a folder, and when it was removed), `storage/shortcuts.rs` (`add_shortcut`, `shortcuts`, `shortcut`, `rename_shortcut`, `move_shortcut`, `remove_shortcut`, `restore_shortcut`, and upkeep forgetting removed ones after a day), errors `NoShortcut`, `ShortcutPlace`, and `ShortcutExists`, and a live update of the folder to the maker only. Drive: `GET /items/{id}/shortcuts`, `POST /shortcuts`, `PATCH` and `DELETE /shortcuts/{id}`, and `POST /shortcuts/{id}/restore`, with someone else's shortcut reading as "not found". The web app: **Add shortcut to My Drive** on items the reader doesn't own, a folder picker that stays in My Drive, shortcuts among a folder's items with an arrow on their icon, a menu that opens, downloads, and shares the item and renames, moves, and removes the shortcut, dragging, and grayed-out shortcuts that only open the request page.
+
 Each step ships on its own.
 
 ## Testing
 
-- **Core:** a group's share reaches its members, and joining or leaving changes access on the next check. The highest level wins across people's and groups' shares. **Everyone** follows accounts being added, turned off, and deleted. A manager's rights and their limits, and transfers, with what stays shared.
+- **Core:** a group's share reaches its members, and joining or leaving changes access on the next check. The highest level wins across people's and groups' shares. **Everyone** follows accounts being added, turned off, and deleted. A manager's rights and their limits, and transfers, with what stays shared. Shortcuts only in the maker's own My Drive, kept with their name once access ends, and private to their maker when a folder changes hands.
 - **Drive's access test** ([decision 16](0016-sharing.md)) gains the Manager level, for a person and through a group, for every address and WebDAV method.
 - **The web app:** the **Groups** card, groups in the **Share** dialog, managers, transfers, and shortcuts.
 
