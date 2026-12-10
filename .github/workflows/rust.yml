@@ -126,18 +126,20 @@ jobs:
           rclone version
       # Core's thumbnail tests run libvips, poppler, ffmpeg, LibreOffice,
       # LibRaw, librsvg, djvulibre, and SoX in the sandbox (decisions 14,
-      # 15, 17, and 26), and make their test images with libheif's AV1
-      # encoder, their test videos with ffmpeg, their test documents with
-      # LibreOffice, their test DjVu book with djvulibre, and their test
-      # sounds in older formats with SoX.
+      # 15, 17, and 26), and its search tests run Tesseract (decision 42).
+      # They make their test images with libheif's AV1 encoder, their test
+      # videos with ffmpeg, their test documents with LibreOffice, their
+      # test DjVu book with djvulibre, and their test sounds in older
+      # formats with SoX.
       - name: Install the thumbnail programs
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends libvips-tools \
             libheif-plugin-libde265 libheif-plugin-aomdec libheif-plugin-aomenc poppler-utils ffmpeg \
             libreoffice-writer-nogui libreoffice-calc-nogui libreoffice-impress-nogui fonts-liberation2 \
-            libraw-bin librsvg2-bin djvulibre-bin sox libsox-fmt-base
+            libraw-bin librsvg2-bin djvulibre-bin sox libsox-fmt-base tesseract-ocr tesseract-ocr-eng
           vips --version
+          tesseract --version | head -n 1
           ffmpeg -hide_banner -version | head -n 1
           pdftoppm -v 2>&1 | head -n 1
           soffice --version
