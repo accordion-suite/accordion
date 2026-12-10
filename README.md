@@ -171,7 +171,7 @@ A server you start with `cargo run` runs them in a sandbox that needs Linux 5.13
 
 **Voice memo transcripts -** Build whisper.cpp with `scripts/build-whisper.sh amd64 <folder>`, which needs zig 0.14.1, and set `ACCORDION_WHISPER` to the `whisper` program in that folder. Then, under **Settings** > **Transcripts** in the **Server** group, choose **Faster** or **More accurate**, and Accordion downloads that model ([decision 33](docs/decisions/0033-transcribing-voice-memos.md)). To use models from another computer, set `ACCORDION_MODELS_URL` to a folder of them.
 
-**Server health -** It checks the certificate, the address record, `accordion.local`, remote access, link sharing, backups, updates, the web app, search, thumbnails, and transcripts, and whether any stored file changed or went missing. When something isn't working, it says why.
+**Server health -** It checks the certificate, the address record, `accordion.local`, remote access, link sharing, backups, updates, the web app, search, text in pictures, thumbnails, and transcripts, and whether any stored file changed or went missing. When something isn't working, it says why.
 
 ### Working across repos
 

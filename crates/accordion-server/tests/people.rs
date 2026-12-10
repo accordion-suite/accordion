@@ -46,10 +46,19 @@ async fn start() -> Server {
         .await
         .unwrap();
     let thumbnails = accordion_core::thumbnails::Thumbnails::open(
-        db,
+        db.clone(),
         storage.clone(),
         data.path(),
         accordion_core::thumbnails::Tools::installed("/nonexistent/accordion"),
+    )
+    .await
+    .unwrap();
+    let texts = accordion_core::texts::Texts::open(
+        db,
+        storage.clone(),
+        thumbnails.clone(),
+        data.path(),
+        accordion_core::texts::Tools::installed("/nonexistent/accordion"),
     )
     .await
     .unwrap();
@@ -82,6 +91,7 @@ async fn start() -> Server {
             takeout: None,
             server_name: Some(server_names),
             time_zones: Some(time_zones),
+            texts: Some(texts),
         },
         &Site::named(HOST.parse().unwrap(), 443),
     );
@@ -1159,6 +1169,72 @@ async fn admins_choose_when_videos_are_converted() {
         )
         .await;
     assert_eq!(previews["convert_videos"], Value::Null);
+}
+
+#[tokio::test]
+async fn admins_at_home_choose_how_scans_and_pictures_are_read() {
+    let server = start().await;
+    let sam = server.add(&server.owner, "sam", "user").await;
+    let path = "/api/admin/ocr";
+
+    // On in English until someone chooses.
+    let (status, ocr) = server.send("GET", path, Some(&server.owner), None).await;
+    assert_eq!(status, StatusCode::OK, "{ocr}");
+    assert_eq!(ocr["on"], true);
+    assert_eq!(ocr["languages"], json!(["eng"]));
+    assert_eq!(ocr["available"].as_array().unwrap().len(), 124);
+    assert_eq!(ocr["max_languages"], 5);
+    // Without its programs, this server can't read pictures, and says why.
+    assert!(ocr["unavailable"].as_str().is_some(), "{ocr}");
+
+    let chosen = json!({ "on": false, "languages": ["eng", "fra"] });
+    let (status, _) = server
+        .send("PUT", path, Some(&sam), Some(chosen.clone()))
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = send(
+        &server.away,
+        "PUT",
+        path,
+        Some(&server.owner),
+        Some(chosen.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    for wrong in [
+        json!({ "on": true, "languages": [] }),
+        json!({ "on": true, "languages": ["klingon"] }),
+        json!({ "on": true, "languages": ["eng", "fra", "deu", "spa", "ita", "por"] }),
+    ] {
+        let (status, refused) = server
+            .send("PUT", path, Some(&server.owner), Some(wrong))
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    }
+
+    let (status, ocr) = server
+        .send("PUT", path, Some(&server.owner), Some(chosen.clone()))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{ocr}");
+    assert_eq!(ocr["on"], false);
+    assert_eq!(ocr["state"], "off");
+    assert_eq!(ocr["languages"], json!(["eng", "fra"]));
+    // The same again isn't logged twice.
+    server
+        .send("PUT", path, Some(&server.owner), Some(chosen))
+        .await;
+    let (_, log) = server
+        .send("GET", "/api/admin/log", Some(&server.owner), None)
+        .await;
+    let changes: Vec<&Value> = log["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|event| event["action"] == "ocr_changed")
+        .collect();
+    assert_eq!(changes.len(), 1, "{log}");
+    assert_eq!(changes[0]["details"]["languages"], json!(["eng", "fra"]));
+    assert_eq!(changes[0]["details"]["on"], false);
 }
 
 #[tokio::test]

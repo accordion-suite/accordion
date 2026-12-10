@@ -3,6 +3,7 @@
 - **Status:** Accepted
 - **Date:** November 3, 2026
 - **Updated:** November 12, 2026, after measuring on a Raspberry Pi 5: lines of text come from one pass over the matches, and the last word matches as a start only from three letters.
+- **Updated:** December 10, 2026: text in scans and pictures, in [decision 42](0042-text-in-scans-and-pictures.md).
 
 ## Context
 
@@ -194,7 +195,7 @@ Every search was far under the spec's 500 ms with FTS5, in a seventh of Tantivy'
 
 - **Only the current version** of each file. Older versions aren't searched.
 - **The first 1 MB of text in each file,** about 500 pages. Longer files are found by what's in that first 1 MB.
-- **Not yet:** text in photos and scans. OCR with Tesseract follows as its own decision.
+- **Text in photos and scans** is read with Tesseract, as [decision 42](0042-text-in-scans-and-pictures.md) describes.
 
 ### Matching
 

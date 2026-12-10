@@ -129,6 +129,20 @@ struct NetworkView {
     links: Option<crate::link_sharing::LinkNetwork>,
     /// The speech model's download, while transcribing is on.
     models: Option<ModelsView>,
+    /// Languages for reading scans and pictures, while any must download.
+    ocr: Option<OcrLanguagesView>,
+}
+
+/// Downloading the languages that read words in scans and pictures
+/// (decision 42), made only when an admin chooses one Tesseract didn't come
+/// with.
+#[derive(Serialize)]
+struct OcrLanguagesView {
+    host: String,
+    /// Whether every chosen language is here and checked.
+    ready: bool,
+    /// Why the last download failed.
+    problem: Option<String>,
 }
 
 /// Downloading the speech model that transcribes voice memos (decision
@@ -333,6 +347,23 @@ async fn status(
                 ready: status.state == State::Ready,
                 problem: match &status.state {
                     State::Failed(problem) => Some(problem.clone()),
+                    _ => None,
+                },
+            })
+        }),
+        ocr: state.health.ocr.as_ref().and_then(|ocr| {
+            use accordion_core::texts::OcrState;
+            let status = ocr.status.borrow();
+            // English comes with Tesseract, so it needs no connection.
+            let downloads = status
+                .languages
+                .iter()
+                .any(|language| language.code != accordion_core::texts::ocr::DEFAULT_LANGUAGE);
+            (status.on && status.unavailable.is_none() && downloads).then(|| OcrLanguagesView {
+                host: ocr.host.clone(),
+                ready: status.state == OcrState::Ready,
+                problem: match &status.state {
+                    OcrState::Failed(problem) => Some(problem.clone()),
                     _ => None,
                 },
             })

@@ -71,6 +71,7 @@ async fn start() -> Server {
             takeout: None,
             server_name: None,
             time_zones: None,
+            texts: None,
             web: None,
         },
         &Site::Unnamed,

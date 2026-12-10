@@ -16,6 +16,7 @@ mod log;
 pub mod modules;
 pub mod network;
 mod oauth;
+pub mod ocr;
 mod origin;
 mod people;
 mod pictures;
@@ -90,6 +91,9 @@ pub struct AppState {
     /// The server's time zone, which schedules such as nightly backups run
     /// in, once the server is running.
     pub time_zones: Option<accordion_core::time_zone::TimeZones>,
+    /// Search's text reading, for the OCR setting (decision 42), once the
+    /// server is running.
+    pub texts: Option<accordion_core::texts::Texts>,
 }
 
 /// Lets the sign-in checks from `accordion-module` find identity.
@@ -182,6 +186,7 @@ fn routes(state: AppState, site: &Site, mounted: &modules::Mounted) -> Router {
                 .merge(modules::admin_routes())
                 .merge(server_name::admin_routes())
                 .merge(time_zone::admin_routes())
+                .merge(ocr::admin_routes())
                 .route_layer(from_fn_with_state(
                     state.admin_access,
                     network::only_home_network,

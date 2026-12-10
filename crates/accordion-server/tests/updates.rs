@@ -241,6 +241,7 @@ async fn start(base: &str, key: &Ed25519KeyPair, installed: &str) -> Server {
             takeout: None,
             server_name: None,
             time_zones: None,
+            texts: None,
         },
         &Site::named(HOST.parse().unwrap(), 443),
     )

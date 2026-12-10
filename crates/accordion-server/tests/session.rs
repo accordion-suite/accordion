@@ -67,6 +67,7 @@ async fn start_server(site: &Site) -> (tempfile::TempDir, Router) {
                 takeout: None,
                 server_name: None,
                 time_zones: None,
+                texts: None,
                 web: None,
             },
             site,

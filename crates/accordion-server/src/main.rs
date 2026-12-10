@@ -26,7 +26,7 @@ use accordion_gateway::redirect::redirect_to_https;
 use accordion_gateway::tls::{self, CertStore};
 use accordion_module::{Services, Stopping};
 use accordion_server::connections::Switches;
-use accordion_server::health::{Health, NameHealth, TranscriptHealth};
+use accordion_server::health::{Health, NameHealth, OcrHealth, TranscriptHealth};
 use accordion_server::link_sharing::{self, LinkSharing, Site as LinkSite};
 use accordion_server::network::AdminAccess;
 use accordion_server::remote::{RemoteAccess, Site as RemoteSite};
@@ -245,6 +245,9 @@ async fn serve() -> Result<Served, Box<dyn Error>> {
         },
     )
     .await?;
+    // Words in scans and pictures (decision 42) are read in the languages
+    // an admin chooses, which download like the speech models.
+    let (ocr_url, ocr_over_http) = accordion_server::ocr::languages_url()?;
     let texts = Texts::open(
         db.clone(),
         storage.clone(),
@@ -252,6 +255,10 @@ async fn serve() -> Result<Served, Box<dyn Error>> {
         &data_dir,
         texts::Tools {
             workers: workers.clone(),
+            download: Some(Arc::new(transcripts_setup::ModelDownload::new(
+                ocr_over_http,
+            )?)),
+            ocr_url: ocr_url.clone(),
             ..texts::Tools::installed(std::env::current_exe()?)
         },
     )
@@ -331,6 +338,10 @@ async fn serve() -> Result<Served, Box<dyn Error>> {
             status: transcripts.status(),
             host: transcripts_setup::models_host(&models_url),
         }),
+        ocr: Some(OcrHealth {
+            status: texts.ocr_status(),
+            host: transcripts_setup::models_host(&ocr_url),
+        }),
         ..Health::default()
     };
     let mut background = JoinSet::new();
@@ -367,7 +378,7 @@ async fn serve() -> Result<Served, Box<dyn Error>> {
             identity: identity.clone(),
             storage: storage.clone(),
             thumbnails: thumbnails.clone(),
-            texts,
+            texts: texts.clone(),
             transcripts,
             events: events.clone(),
             live: live.clone(),
@@ -403,6 +414,7 @@ async fn serve() -> Result<Served, Box<dyn Error>> {
                 takeout: Some(imports),
                 server_name: Some(server_names),
                 time_zones: Some(time_zones),
+                texts: Some(texts.clone()),
             },
             until_stopped,
         )
@@ -453,6 +465,7 @@ async fn serve() -> Result<Served, Box<dyn Error>> {
         takeout: Some(imports),
         server_name: Some(server_names.clone()),
         time_zones: Some(time_zones),
+        texts: Some(texts),
     };
 
     let local_name = if local_name_on {

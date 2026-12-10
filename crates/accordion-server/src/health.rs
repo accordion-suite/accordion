@@ -29,7 +29,7 @@ use crate::link_sharing::{LinkHealth, LinkSharing};
 use crate::remote::{RemoteAccess, RemoteHealth};
 use crate::updates::{CheckResult, UpdateStatus};
 use crate::web::WebApp;
-use accordion_core::texts::TextStatus;
+use accordion_core::texts::{OcrState, OcrStatus, TextStatus};
 use accordion_core::thumbnails::ThumbnailStatus;
 use accordion_core::transcripts::{Model, State as TranscriptState, Status as TranscriptStatus};
 use accordion_module::ApiError;
@@ -68,6 +68,17 @@ pub struct Health {
     pub link_sharing: Option<LinkSharing>,
     /// Transcribing voice memos, once the server is running.
     pub transcripts: Option<TranscriptHealth>,
+    /// Reading words in scans and pictures, once the server is running.
+    pub ocr: Option<OcrHealth>,
+}
+
+/// Reading words in scans and pictures (decision 42), and where its
+/// languages come from.
+#[derive(Clone)]
+pub struct OcrHealth {
+    pub status: watch::Receiver<OcrStatus>,
+    /// Such as `github.com`, for the Network page.
+    pub host: String,
 }
 
 /// Transcribing voice memos (decision 33), and where its models come from.
@@ -171,6 +182,13 @@ impl Health {
             .transcripts
             .as_ref()
             .and_then(|transcripts| transcripts_check(&transcripts.status.borrow()))
+        {
+            checks.push(check);
+        }
+        if let Some(check) = self
+            .ocr
+            .as_ref()
+            .and_then(|ocr| ocr_check(&ocr.status.borrow()))
         {
             checks.push(check);
         }
@@ -656,6 +674,66 @@ fn transcripts_check(status: &TranscriptStatus) -> Option<Check> {
     })
 }
 
+/// How reading words in scans and pictures is doing, while it's on.
+fn ocr_check(status: &OcrStatus) -> Option<Check> {
+    if !status.on {
+        return None;
+    }
+    let (state, summary) = if let Some(reason) = &status.unavailable {
+        // Not a warning: Tesseract is optional, and an admin may leave it
+        // out.
+        (
+            Level::Ok,
+            format!("Search doesn't find words in scans and pictures, because {reason}"),
+        )
+    } else {
+        match &status.state {
+            OcrState::Failed(problem) => (
+                Level::Warning,
+                format!(
+                    "Accordion couldn't get a language for reading scans and pictures \
+                     ({problem}). Try again in Settings, under Text in pictures."
+                ),
+            ),
+            OcrState::Preparing { done, total } if *total > 0 && done < total => (
+                Level::Ok,
+                format!(
+                    "Accordion is getting the languages for reading scans and pictures ({}% \
+                     done).",
+                    done * 100 / total
+                ),
+            ),
+            OcrState::Preparing { .. } | OcrState::Off => (
+                Level::Ok,
+                "Accordion is checking the languages for reading scans and pictures.".to_owned(),
+            ),
+            OcrState::Ready if status.waiting > 0 => {
+                let (count, verb) = match status.waiting {
+                    1 => ("one file".to_owned(), "is"),
+                    count => (format!("{count} files"), "are"),
+                };
+                (
+                    Level::Ok,
+                    format!(
+                        "Accordion is reading the words in scans and pictures, and {count} {verb} \
+                         waiting."
+                    ),
+                )
+            }
+            OcrState::Ready => (
+                Level::Ok,
+                "Search finds the words in scans and pictures.".to_owned(),
+            ),
+        }
+    };
+    Some(Check {
+        id: "ocr",
+        title: "Text in pictures",
+        state,
+        summary,
+    })
+}
+
 fn thumbnails_check(status: &ThumbnailStatus) -> Check {
     let (state, summary) = if let Some(reason) = &status.unavailable {
         (
@@ -1091,6 +1169,7 @@ mod tests {
             remote: None,
             link_sharing: None,
             transcripts: None,
+            ocr: None,
         }
     }
 
@@ -1361,6 +1440,53 @@ mod tests {
 
         assert_eq!(hour_label(0), "midnight");
         assert_eq!(hour_label(15), "3 p.m.");
+    }
+
+    #[test]
+    fn says_how_reading_scans_is_doing() {
+        let status = |on, state, unavailable: Option<&str>, waiting| OcrStatus {
+            on,
+            languages: Vec::new(),
+            state,
+            unavailable: unavailable.map(str::to_owned),
+            waiting,
+        };
+        assert!(ocr_check(&status(false, OcrState::Off, None, 0)).is_none());
+        let check = ocr_check(&status(true, OcrState::Ready, None, 2)).unwrap();
+        assert_eq!(
+            check.summary,
+            "Accordion is reading the words in scans and pictures, and 2 files are waiting."
+        );
+        let check = ocr_check(&status(
+            true,
+            OcrState::Preparing { done: 1, total: 4 },
+            None,
+            0,
+        ))
+        .unwrap();
+        assert!(check.summary.contains("25% done"), "{}", check.summary);
+        let check = ocr_check(&status(
+            true,
+            OcrState::Failed("no network".into()),
+            None,
+            0,
+        ))
+        .unwrap();
+        assert_eq!(check.state, Level::Warning);
+        // Tesseract is optional, so its absence isn't a warning.
+        let check = ocr_check(&status(
+            true,
+            OcrState::Ready,
+            Some("Tesseract isn't installed. Install tesseract-ocr with apt."),
+            0,
+        ))
+        .unwrap();
+        assert_eq!(check.state, Level::Ok);
+        assert_eq!(
+            check.summary,
+            "Search doesn't find words in scans and pictures, because Tesseract isn't installed. \
+             Install tesseract-ocr with apt."
+        );
     }
 
     #[test]

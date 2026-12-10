@@ -71,6 +71,7 @@ async fn start_with(
         remote: None,
         link_sharing: None,
         transcripts: None,
+        ocr: None,
     };
     let app = router(
         AppState {
@@ -91,6 +92,7 @@ async fn start_with(
             takeout: None,
             server_name: None,
             time_zones: None,
+            texts: None,
             web: None,
         },
         &Site::named(HOST.parse().unwrap(), 443),
