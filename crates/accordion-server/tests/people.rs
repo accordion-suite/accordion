@@ -53,12 +53,16 @@ async fn start() -> Server {
     )
     .await
     .unwrap();
+    // Without Tesseract, whether or not this computer has it, so the OCR
+    // test sees the same server everywhere.
+    let mut text_tools = accordion_core::texts::Tools::installed("/nonexistent/accordion");
+    text_tools.tesseract = "/nonexistent/tesseract".into();
     let texts = accordion_core::texts::Texts::open(
         db,
         storage.clone(),
         thumbnails.clone(),
         data.path(),
-        accordion_core::texts::Tools::installed("/nonexistent/accordion"),
+        text_tools,
     )
     .await
     .unwrap();
@@ -1182,7 +1186,7 @@ async fn admins_at_home_choose_how_scans_and_pictures_are_read() {
     assert_eq!(status, StatusCode::OK, "{ocr}");
     assert_eq!(ocr["on"], true);
     assert_eq!(ocr["languages"], json!(["eng"]));
-    assert_eq!(ocr["available"].as_array().unwrap().len(), 124);
+    assert_eq!(ocr["available"].as_array().unwrap().len(), 123);
     assert_eq!(ocr["max_languages"], 5);
     // Without its programs, this server can't read pictures, and says why.
     assert!(ocr["unavailable"].as_str().is_some(), "{ocr}");

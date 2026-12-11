@@ -47,7 +47,7 @@ Tesseract writes each word with how sure it is. Words under 60 out of 100, or wi
 
 ### Languages
 
-Tesseract's fast models (`tessdata_fast`, Apache-licensed) cover 124 languages and scripts, 355 MB in all. Each chosen language is a file in `cache/ocr/` in the data folder, which backups leave out:
+Tesseract's fast models (`tessdata_fast`, Apache-licensed) cover 123 languages and scripts, 343 MB in all. Each chosen language is a file in `cache/ocr/` in the data folder, which backups leave out:
 
 - **Copied** from Tesseract's own folder when the system has the same file. Ubuntu's and Debian's English is the same file as the fast model, so English needs no download.
 - **Downloaded** otherwise, from the `ocr-languages-1` release of the `accordion` repo, through the fetcher updates use. Each file is checked against the SHA-256 built into the program, and a wrong file is refused.
