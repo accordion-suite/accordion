@@ -539,13 +539,11 @@ async fn a_browser_away_from_home_reaches_the_server_through_the_apps_proxy() {
 
     let mut roots = rustls::RootCertStore::empty();
     roots.add(home.cert.clone()).unwrap();
-    let tls = rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(
-        rustls::crypto::ring::default_provider(),
-    ))
-    .with_safe_default_protocol_versions()
-    .unwrap()
-    .with_root_certificates(roots)
-    .with_no_client_auth();
+    let tls = rustls::ClientConfig::builder_with_provider(ring_provider())
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_root_certificates(roots)
+        .with_no_client_auth();
     let mut browser = tokio_rustls::TlsConnector::from(std::sync::Arc::new(tls))
         .connect(ServerName::try_from("home.test").unwrap(), browser)
         .await
@@ -666,13 +664,11 @@ async fn browse(
     );
     let mut roots = rustls::RootCertStore::empty();
     roots.add(server.cert.clone()).unwrap();
-    let tls = rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(
-        rustls::crypto::ring::default_provider(),
-    ))
-    .with_safe_default_protocol_versions()
-    .unwrap()
-    .with_root_certificates(roots)
-    .with_no_client_auth();
+    let tls = rustls::ClientConfig::builder_with_provider(ring_provider())
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_root_certificates(roots)
+        .with_no_client_auth();
     let mut tls = tokio_rustls::TlsConnector::from(std::sync::Arc::new(tls))
         .connect(ServerName::try_from(server.name).unwrap(), stream)
         .await
@@ -975,4 +971,10 @@ async fn signing_in_as_someone_else_through_a_setup_cancels_it() {
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
     assert!(cut_off, "the setup's key still reaches the server");
+}
+
+// The provider the server uses, which rustls 0.23.48 deprecates.
+#[allow(deprecated)]
+fn ring_provider() -> std::sync::Arc<rustls::crypto::CryptoProvider> {
+    std::sync::Arc::new(rustls::crypto::ring::default_provider())
 }

@@ -46,8 +46,12 @@ impl Fetcher {
     /// Trusts the operating system's certificate authorities, like the
     /// gateway's clients. `allow_http` is for tests against a local server.
     pub(crate) fn new(allow_http: bool) -> Result<Self, String> {
+        // rustls 0.23.48 deprecates *ring*, which has no post-quantum key
+        // exchange. Accordion keeps it until moving to aws-lc-rs is decided.
+        #[allow(deprecated)]
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
         let builder = HttpsConnectorBuilder::new()
-            .with_provider_and_platform_verifier(Arc::new(rustls::crypto::ring::default_provider()))
+            .with_provider_and_platform_verifier(provider)
             .map_err(|err| format!("Accordion couldn't load the system's certificates: {err}"))?;
         let builder = if allow_http {
             builder.https_or_http()
