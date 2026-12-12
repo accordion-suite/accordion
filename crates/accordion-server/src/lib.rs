@@ -18,6 +18,7 @@ pub mod network;
 mod oauth;
 pub mod ocr;
 mod origin;
+pub mod packs;
 mod people;
 mod pictures;
 mod previews;

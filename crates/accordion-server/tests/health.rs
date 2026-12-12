@@ -72,6 +72,7 @@ async fn start_with(
         link_sharing: None,
         transcripts: None,
         ocr: None,
+        packs: None,
     };
     let app = router(
         AppState {

@@ -415,7 +415,7 @@ Agreed November 17, 2026. On November 20, after a sweep of Google Docs' and Prot
   - **On pages,** each entry shows its heading's page number, and a long table breaks between entries where a page ends, the table drawing the spacer before the entry. Without pages, as on phones, entries have no numbers. Printed PDFs link each entry to its heading.
   - **In the file,** it's `<nav data-contents="dotted">` with a link to each heading, and the headings get IDs named as GitHub names Markdown's headings, so a Markdown download's list of links works there too. Reading the file keeps only the style. Word downloads get Word's TOC field, with each heading bookmarked and a PAGEREF for its page, and OpenDocument gets its table of contents with the same template, so Word and LibreOffice can update them. Their page numbers are the editor's, which the download carries as `?pages=`, as Google Docs' Word download carries its own. Word and LibreOffice add a paragraph's space after to the next one's space before, where the editor takes the larger, as browsers do, so their pages can come out longer than Docs' until they update the table.
 
-The developer wants as many open fonts as possible. Google Fonts has about 1,900 families under open licenses, about 1 GB in all, so they can't all be bundled. After Editing basics, before Pages, Docs plans an optional font pack: an admin turns it on in Settings, the server downloads it from Accordion's own release (never from Google), and the font menu gains **More fonts** with a search.
+The developer wants as many open fonts as possible. Google Fonts has about 1,900 families under open licenses, about 1 GB in all, so they can't all be bundled. The font pack, built December 11, 2026, adds 2,143 of them as an option: an admin turns it on in Settings, the server downloads it from Accordion's own release (never from Google), and the font menu gains **More fonts** with a search. [Decision 43](0043-the-font-pack.md) describes it.
 
 Suggesting mode (Yjs 14), editing Word files in place, and offline editing come later.
 
@@ -441,5 +441,4 @@ Suggesting mode (Yjs 14), editing Word files in place, and offline editing come 
 - **Who typed each change** in **Show changes,** which Yjs 14's attributions would make possible.
 - **When to move to Yjs 14,** and whether yrs reads what it writes.
 - **Where the co-editing state of a Word file edited in place lives,** since a `.docx` has no place for the data block. Docs' tables are the likely answer, which brings back option B's problem for those files only.
-- **The font pack:** how it's packaged, how fonts reach the editor and the print page, and whether a document can name a pack font when the pack is off.
 - **Collabora Online,** LibreOffice in the browser, for people who need every Word feature in the browser. It's heavy (about 1 GB of memory while editing), so it would be an optional add-on with its own decision.

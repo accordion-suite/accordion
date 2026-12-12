@@ -300,6 +300,9 @@ async fn serve() -> Result<Served, Box<dyn Error>> {
     )
     .await?
     .with_time_zones(time_zones.clone());
+    // Files modules download once an admin turns them on, such as Docs'
+    // font pack (decision 43).
+    let packs = accordion_server::packs::open(db.clone(), &data_dir).await?;
     let web = WebApp::from_env()?;
     match &web {
         Some(web) => tracing::info!("serving the web app from {}", web.dir().display()),
@@ -342,6 +345,7 @@ async fn serve() -> Result<Served, Box<dyn Error>> {
             status: texts.ocr_status(),
             host: transcripts_setup::models_host(&ocr_url),
         }),
+        packs: Some(packs.clone()),
         ..Health::default()
     };
     let mut background = JoinSet::new();
@@ -384,6 +388,7 @@ async fn serve() -> Result<Served, Box<dyn Error>> {
             live: live.clone(),
             link_origin: link_sharing.origin(),
             takeout: imports.clone(),
+            packs,
         },
         &Stopping::new(stopped.clone()),
         &mut background,

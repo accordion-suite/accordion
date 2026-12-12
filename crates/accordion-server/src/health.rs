@@ -29,6 +29,7 @@ use crate::link_sharing::{LinkHealth, LinkSharing};
 use crate::remote::{RemoteAccess, RemoteHealth};
 use crate::updates::{CheckResult, UpdateStatus};
 use crate::web::WebApp;
+use accordion_core::packs::{Pack, Packs, State as PackState, Status as PackStatus};
 use accordion_core::texts::{OcrState, OcrStatus, TextStatus};
 use accordion_core::thumbnails::ThumbnailStatus;
 use accordion_core::transcripts::{Model, State as TranscriptState, Status as TranscriptStatus};
@@ -70,6 +71,9 @@ pub struct Health {
     pub transcripts: Option<TranscriptHealth>,
     /// Reading words in scans and pictures, once the server is running.
     pub ocr: Option<OcrHealth>,
+    /// Packs modules download, such as Docs' fonts, once the server is
+    /// running.
+    pub packs: Option<Packs>,
 }
 
 /// Reading words in scans and pictures (decision 42), and where its
@@ -191,6 +195,15 @@ impl Health {
             .and_then(|ocr| ocr_check(&ocr.status.borrow()))
         {
             checks.push(check);
+        }
+        if let Some(packs) = &self.packs {
+            for pack in packs.registered() {
+                if let Some(status) = packs.status(pack.id)
+                    && let Some(check) = pack_check(pack, &status.borrow())
+                {
+                    checks.push(check);
+                }
+            }
         }
         checks
     }
@@ -734,6 +747,41 @@ fn ocr_check(status: &OcrStatus) -> Option<Check> {
     })
 }
 
+/// How a pack, such as Docs' fonts, is doing, while it's on.
+fn pack_check(pack: &Pack, status: &PackStatus) -> Option<Check> {
+    let title = crate::packs::title(pack);
+    let (state, summary) = match &status.state {
+        PackState::Off => return None,
+        PackState::Failed(problem) => (
+            Level::Warning,
+            format!(
+                "Accordion couldn't download part of the {} ({problem}). Try again in \
+                 Settings.",
+                title.to_lowercase()
+            ),
+        ),
+        PackState::Preparing { done, total } if *total > 0 && done < total => (
+            Level::Ok,
+            format!(
+                "Accordion is downloading the {} ({}% done).",
+                title.to_lowercase(),
+                done * 100 / total
+            ),
+        ),
+        PackState::Preparing { .. } => (
+            Level::Ok,
+            format!("Accordion is unpacking the {}.", title.to_lowercase()),
+        ),
+        PackState::Ready => (Level::Ok, format!("The {} is ready.", title.to_lowercase())),
+    };
+    Some(Check {
+        id: pack.id,
+        title,
+        state,
+        summary,
+    })
+}
+
 fn thumbnails_check(status: &ThumbnailStatus) -> Check {
     let (state, summary) = if let Some(reason) = &status.unavailable {
         (
@@ -1170,6 +1218,7 @@ mod tests {
             link_sharing: None,
             transcripts: None,
             ocr: None,
+            packs: None,
         }
     }
 

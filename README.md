@@ -35,7 +35,7 @@ Each app keeps its files in a top folder of its own, which Drive shows as a tab 
 ## Principles
 
 - **Local-first -** Your data lives on your box. Apps keep an offline copy and sync when they can reach it.
-- **Zero telemetry -** No analytics, crash reporting, or third-party fonts and CDNs. Accordion connects only to your DNS provider, Let's Encrypt, and your backup locations, plus GitHub once a day to check for updates, and once to download the speech model if an admin turns on voice memo transcripts. With remote access or link sharing on, it also asks your router to forward their ports. The admin **Network** page lists each connection and why, and turns off the ones that can be.
+- **Zero telemetry -** No analytics, crash reporting, or third-party fonts and CDNs. Accordion connects only to your DNS provider, Let's Encrypt, and your backup locations, plus GitHub once a day to check for updates, and once for each download an admin turns on: the speech model for voice memo transcripts, languages for text in pictures, and Docs' font pack. With remote access or link sharing on, it also asks your router to forward their ports. The admin **Network** page lists each connection and why, and turns off the ones that can be.
 - **Open formats -** Files stay as files, mail is Maildir, notes are Markdown, and contacts and calendars are vCard and iCal. Leaving Accordion should be as easy as joining.
 - **Standards over lock-in -** Accordion speaks WebDAV, IMAP, SMTP, JMAP, CalDAV, and CardDAV, so the apps you already use, such as Thunderbird, iOS Mail, and DAVx5, keep working.
 - **Boring to run -** Automatic updates on a schedule you choose, automatic encrypted backups, and a health page anyone can read.

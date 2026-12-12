@@ -69,6 +69,10 @@ async fn start() -> Server {
     let modules = modules::start(
         modules::all(),
         &Services {
+            // Nothing downloads here.
+            packs: accordion_core::packs::Packs::canned(db.clone(), dir.path())
+                .await
+                .unwrap(),
             // Nothing is imported here, so the reader points nowhere.
             takeout: accordion_core::takeout::Imports::open(
                 db.clone(),

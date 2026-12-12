@@ -46,5 +46,6 @@ Each file in this folder records one significant decision about how Accordion is
 | [40](0040-the-servers-time-zone.md) | The server's time zone | Accepted |
 | [41](0041-file-drop-links-and-guests.md) | File drop links and guests | Accepted |
 | [42](0042-text-in-scans-and-pictures.md) | Text in scans and pictures | Accepted |
+| [43](0043-the-font-pack.md) | The font pack | Accepted |
 
 To add a decision, copy the structure of an existing record, give it the next number, and add it to this table.

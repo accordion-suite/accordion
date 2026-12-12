@@ -131,6 +131,21 @@ struct NetworkView {
     models: Option<ModelsView>,
     /// Languages for reading scans and pictures, while any must download.
     ocr: Option<OcrLanguagesView>,
+    /// Packs that are on, such as Docs' fonts (decision 43).
+    packs: Vec<PackView>,
+}
+
+/// Downloading a pack, such as Docs' fonts (decision 43), made only when
+/// an admin turns it on or chooses more of it.
+#[derive(Serialize)]
+struct PackView {
+    /// Such as `fonts`.
+    id: &'static str,
+    host: String,
+    /// Whether every chosen part is here.
+    ready: bool,
+    /// Why the last download failed.
+    problem: Option<String>,
 }
 
 /// Downloading the languages that read words in scans and pictures
@@ -368,6 +383,31 @@ async fn status(
                 },
             })
         }),
+        packs: state
+            .health
+            .packs
+            .as_ref()
+            .map(|packs| {
+                use accordion_core::packs::State;
+                packs
+                    .registered()
+                    .into_iter()
+                    .filter_map(|pack| {
+                        let status = packs.status(pack.id)?;
+                        let status = status.borrow();
+                        status.is_on().then(|| PackView {
+                            id: pack.id,
+                            host: crate::transcripts::models_host(&packs.url(pack)),
+                            ready: status.state == State::Ready,
+                            problem: match &status.state {
+                                State::Failed(problem) => Some(problem.clone()),
+                                _ => None,
+                            },
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
     }))
 }
 
