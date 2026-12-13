@@ -1,0 +1,162 @@
+# 44. The mail engine
+
+- **Status:** Accepted
+- **Date:** December 13, 2026
+
+## Context
+
+Mail is the last of the four modules planned for 1.0. The spec asks for a web client with threads, labels, search, snooze, and scheduled send, custom domains with guided DNS setup, spam filtering, rules, any IMAP client, and a mode that fetches from and sends through an existing provider. It names the engine as open: "Evaluate Stalwart (Rust; SMTP, IMAP, JMAP) against Postfix + Dovecot."
+
+Earlier decisions settle where it goes:
+
+- **The protocol engine is a separate, sandboxed process,** since it reads whatever the internet sends. The Mail module runs inside the server and handles the web client, settings, and DNS setup ([decision 1](0001-where-core-services-run.md)).
+- **Mail apps sign in with app passwords,** never the account password, and the engine asks the server about them ([decision 3](0003-sessions-and-tokens.md)).
+- **The server's certificate** works for IMAP and SMTP too ([decision 5](0005-server-name-and-certificates.md)).
+- **Backups** take a folder the module names ([decision 8](0008-backups.md)).
+
+Home internet is the hard part. Many providers block port 25, home addresses sit on blocklists, and a home's reverse name belongs to the provider. Checked on December 13, 2026, the developer's server can reach other mail servers on port 25, but its address's reverse name is a generic one from the provider, which many mail servers mark down. Whether mail can come in on port 25 hasn't been tried.
+
+## Decision drivers
+
+1. **No lost mail.** A message Accordion accepts is stored, backed up, and delivered once.
+2. **Works with the apps people have:** Thunderbird, Apple Mail, and Android's mail apps.
+3. **One install, one sign-in, one backup.** Nobody sets up or signs in to a second product.
+4. **Open formats.** The spec says mail is Maildir and IMAP, so leaving is as easy as joining.
+5. **No connections Accordion doesn't list** ([decision 11](0011-the-network-page.md)).
+6. **Runs on a Raspberry Pi** beside everything else.
+7. **One developer.**
+
+## Options
+
+### Option 1: Stalwart, run and hidden by Accordion
+
+Stalwart is one Rust program that speaks SMTP, IMAP, and JMAP, the JSON protocol made for web mail. It reached 1.0 on October 26, 2026, and promises that no 1.x release changes how data is stored. Accordion builds it from source, ships it in the package, and is the only thing that configures it. The Mail module talks to it over JMAP.
+
+Pros:
+
+- **Most of the spec's list exists:** threads, search, delayed sending, rules (Sieve), spam filtering, DKIM, SPF, DMARC, MTA-STS, DANE, a send queue with retries, aliases, and catch-all.
+- **Same language and license** as Accordion: Rust and AGPL-3.0. It's been through a security audit.
+- **JMAP is made for this.** Threads, labels, search, and live updates come as JSON, so the module stays small, and the phone app gets the protocol the spec names.
+- **Accordion can sign people in for it.** Its master sign-in lets a trusted account open another person's mailbox, so Accordion checks the app password and Stalwart never holds one.
+
+Cons:
+
+- **Not Maildir.** Messages sit in its database or as files named by hash, and labels and flags are always in the database. Leaving means IMAP, or an export Accordion writes.
+- **A second store to back up,** with rules about order. Keeping messages in the same SQLite database avoids them.
+- **It expects the internet.** At first start it downloads its web admin, spam rules, and a daily list of where addresses are. Each has to be turned off or supplied by Accordion.
+- **Some features need a paid license,** such as bringing back deleted mail. Accordion can build without that code, but a store made by one kind of build can't be opened by the other, so the choice is for good.
+- **It moves fast:** 1.0 to 1.2 took a month. Accordion has to follow its security fixes.
+- **A large program:** about 60 MB compressed for a release build, and about 100 MB of memory when idle by its own figures. Neither is measured on our hardware.
+
+### Option 2: Postfix, Dovecot, and Rspamd
+
+The usual Linux mail server, from the distribution's packages.
+
+Pros:
+
+- **The most proven choice,** with security fixes from the distribution.
+- **Real Maildir** on disk.
+
+Cons:
+
+- **Three programs to configure as one,** each with its own language. Dovecot 2.4 can't read 2.3's configuration, and the distributions Accordion supports ship both.
+- **They belong to the whole computer.** Installing Accordion would take over, or clash with, any mail setup already there.
+- **No JMAP.** The web client would go through IMAP, which has no threads or labels as Gmail has them.
+- **Several system users and root-started processes,** which is awkward to sandbox and worse in a container.
+
+### Option 3: Accordion's own engine, from Rust libraries
+
+Libraries cover the parts: `mail-parser`, `mail-auth`, `mail-send`, `smtp-proto`, and `imap-codec`, all permissively licensed. Accordion writes the store, the SMTP receiver, the send queue, the IMAP server, and the spam filter.
+
+Pros:
+
+- **Fits exactly:** Maildir on disk, labels in Accordion's database, one search index, one quota, one backup.
+- **The smallest program,** and nothing to hide.
+
+Cons:
+
+- **The largest build by far.** An IMAP server alone means years of other apps' quirks, and a spam filter is never finished.
+- **Every mistake loses mail** or sends spam, with one developer to find it.
+- **It repeats work** that the spec's risk section says to take from proven open-source components.
+
+## Comparison
+
+| Driver | 1: Stalwart | 2: Postfix and Dovecot | 3: Our own |
+|---|---|---|---|
+| No lost mail | Proven, though 1.0 is new | Most proven | Ours to prove |
+| Works with mail apps | Yes | Yes | Only after long testing |
+| One install, sign-in, and backup | Yes, with work | Hard | Yes |
+| Open formats | IMAP and an export | Maildir | Maildir |
+| No unlisted connections | After turning three off | Yes | Yes |
+| Raspberry Pi | About 100 MB, to measure | Several processes | Smallest |
+| One developer | Least work | More | Far more |
+
+## Decision
+
+**Option 3: Accordion's own engine,** chosen by the developer on December 13, 2026. Fitting one storage, one search, one quota, and one backup, with a real Maildir on disk, is worth the extra work.
+
+Stalwart was the first recommendation, because lost mail is the costliest mistake and its delivery code is already proven. So the plan below orders the work to carry that risk as late and as slowly as possible:
+
+- **Storing never waits on understanding.** A message is saved whole, flushed to disk, and only then read. One that can't be read is still there, whole, to download.
+- **The riskiest parts come last.** Sending goes through a server people already trust before Accordion delivers by itself, and IMAP comes after the web client has shaken out the store.
+- **Parts come from libraries** wherever a good one exists: `mail-parser` for messages, `mail-auth` for DKIM, SPF, and DMARC, `mail-send` and `smtp-proto` for SMTP, and `imap-codec` for IMAP.
+
+### Storing messages
+
+- **Each message is stored once,** by the hash of its bytes, as Drive stores files ([decision 6](0006-file-storage.md)). It's never changed after. That brings what storage already does: nothing is half-written after a power cut, damage is found and reported, and backups hold contents while they copy. A message sent to five people at home takes the space of one.
+- **The message and its record commit together.** Core saves the contents and runs Mail's own statements in one transaction, so there's never a message without contents, or contents nobody knows about.
+- **Mail counts toward each person's storage limit,** at its full size. A full account turns new mail away for now, and the sender's server tries again.
+- **Labels, flags, and threads are in the database.** Each message has a number in each mailbox it's in, which never changes there, as IMAP needs.
+
+### Mailboxes and labels
+
+A mailbox is a place a message can be, and a message can be in several, as with Gmail's labels. Everyone has Inbox, Drafts, Sent, Archive, Spam, and Trash, and makes labels of their own. A slash nests one label in another, such as `Work/Invoices`. Mail apps see each one as a folder.
+
+- **A message is always in at least one.** Taking it out of its last one puts it in Archive, so nothing disappears without being deleted.
+- **Spam and Trash are exclusive.** Moving a message there takes it out of the rest, and Accordion remembers where it was, so moving it back puts it back.
+
+### The Maildir
+
+`storage/mail/<username>/` in the data folder is a Maildir with a folder for each mailbox, in the layout Dovecot and Courier use (Maildir++). Each message in it is a hard link to its stored contents, so a message with three labels shows in three folders and takes no extra space. Its flags are in its file name, as Maildir says.
+
+It's a view, as Drive's plain view is: Accordion writes it and never reads it back, and a change there isn't picked up. Any program that reads Maildir can open it or copy it, so leaving needs no export. Each change to a message is noted in the same transaction as the change, then carried out on disk, so a crash partway leaves only work to repeat. Backups leave the view out, and it's made again after a restore.
+
+### Reading messages
+
+A message is whatever a stranger chose to send, so Accordion reads it in the sandbox ([decision 1](0001-where-core-services-run.md)), as Docs reads Word files. `mail-read` gives back who it's from and to, its subject and dates, what it replies to, the start of its text, and its attachments. The server never parses one itself.
+
+Threads come from what each message says it replies to, with the same subject under any `Re:` or `Fwd:`. When a late message joins two threads, they become one.
+
+### Receiving and sending
+
+- **Receiving is a process of its own,** in the sandbox, with no access to anyone's data. It speaks SMTP on port 25, checks SPF, DKIM, and DMARC, and passes the server whole messages and what it found.
+- **The server says yes to a sender only after a message is stored,** so a crash means the sender tries again rather than mail lost.
+- **Port 25 is off until an admin sets up a domain,** and forwarded by the router as link sharing's port is ([decision 22](0022-link-sharing.md)).
+- **Setup suggests how to send.** A test during domain setup checks whether port 25 is open both ways, whether the address's reverse name matches, and whether the address is on a blocklist. If all is well, it suggests sending directly. Otherwise, it suggests a relay the admin signs up for, and says why. The admin chooses, and can change it later.
+- **Outgoing mail waits in a queue in the database,** with retries over several days, and the sender is told if it never gets through.
+
+### Mail apps
+
+The server speaks IMAP and takes mail to send, on ports 993 and 465, with its own certificate and app passwords ([decision 3](0003-sessions-and-tokens.md)). They answer on the home network and through the tunnel.
+
+### The Network page
+
+Sending, receiving, and the lookups Mail needs are each listed ([decision 11](0011-the-network-page.md)). Blocklist lookups tell the lists which servers send to this one, so they get their own switch.
+
+### Build order
+
+Your own domain comes before moving from Gmail, since a domain is what makes Accordion a mail server rather than another app for Gmail. Moving from Gmail needs no open port, so a home behind carrier-grade NAT waits longer for it. The developer chose this order on December 13, 2026.
+
+1. **The store:** contents, mailboxes, labels, threads, the Maildir, and the sandboxed reader.
+2. **The web client:** the list, threads, search, writing, attachments, and mail between people on the same server.
+3. **Your own domain:** DNS setup and checks, receiving, sending, and spam.
+4. **Moving from Gmail:** Takeout's mail, with labels and threads, and fetching from an existing account. An import keeps many messages in one go: one at a time takes about 41 ms each on the developer's PC, since each is flushed to disk, which is over an hour for 100,000.
+5. **The rest of the web client:** rules, snooze, scheduled send, undo send, aliases, and catch-all.
+6. **Mail apps:** IMAP and sending, app passwords, and setup files for Apple devices and Thunderbird.
+
+## Open questions
+
+- **Mail apps away from home** (step 6). Until the phone app exists, a phone's own mail app can't reach the server from outside. Opening IMAP to the internet would fix that, at some risk.
+- **Can mail come in on port 25** at the developer's home? Not tried yet.
+- **Deleting an account** deletes its mail. Giving someone's mail to another person, as their files can be, needs a design.
+- **Groups' mail,** such as `kids@`, and mail shared between people.

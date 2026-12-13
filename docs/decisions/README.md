@@ -47,5 +47,6 @@ Each file in this folder records one significant decision about how Accordion is
 | [41](0041-file-drop-links-and-guests.md) | File drop links and guests | Accepted |
 | [42](0042-text-in-scans-and-pictures.md) | Text in scans and pictures | Accepted |
 | [43](0043-the-font-pack.md) | The font pack | Accepted |
+| [44](0044-the-mail-engine.md) | The mail engine | Accepted |
 
 To add a decision, copy the structure of an existing record, give it the next number, and add it to this table.
