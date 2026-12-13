@@ -95,6 +95,10 @@ Notes asks the first time which folder in My Drive to use, and suggests a new on
 - **Folders in Notes.** Notes' sidebar lists the place's folders under a **Folders** heading, last, after **Trash**. Selecting one shows only the notes inside it and the folders below it, and a note taken there is saved there. Folders can be made, renamed, moved, and deleted in Notes as well as in Drive, and notes moved between them from a note's menu, the note itself, or by dragging it onto a folder. Notes moves things through Drive's API, so a move that shares something asks first, as it does in Drive. Labels stay the way to sort notes in Notes, since a note can have several labels but sits in only one folder.
 - **Notes no longer makes or takes over a folder in My Drive.** Its table of folders goes away, since storage finds the place.
 
+### Docs
+
+- **Folders in Docs, as in Notes.** Added December 13, 2026, at the developer's request. Docs' home has a sidebar with **Documents**, **Shared with me**, **Templates**, and **Trash**, then the Docs place's folders under a **Folders** heading, and a search box for documents' names and text. Folders work as Notes' do, with the same folder picker, tree, and dragging, which Notes and Docs share in the web app. A folder's page shows the documents inside it and the folders below it, and a new document started there is saved there. Docs' trash lists the person's documents that went to Drive's trash from their Docs place, to restore or delete for good, as Notes' trash does. A folder trashed with documents in it stays in Drive's trash as a whole.
+
 ### Computers
 
 - **The desktop app syncs each place as its own folder,** beside `My Drive` and `Shared with me`, such as `Accordion/Notes`. Obsidian opens that folder as a vault.
