@@ -34,6 +34,11 @@ org_url="https://github.com/accordion-suite"
 message="${1:-}"
 [[ $# -le 1 ]] || die "Usage: scripts/ship.sh [\"<commit message>\"]. Put the message in quotes."
 
+# Builds never check the shared build folder's size, and ships come every few
+# days, so this keeps it in bounds. It touches only that folder, not
+# Cargo.lock. A failure here shouldn't stop a ship.
+"$suite/scripts/trim-build-cache.sh" || say "couldn't trim the build cache; carrying on."
+
 # The repos the suite pins, from its crates' git dependencies, in the order
 # they depend on each other: core first, the modules after it, and the web
 # app, which the suite pins in packaging/web-commit, last.
