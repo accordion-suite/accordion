@@ -384,6 +384,9 @@ async fn serve() -> Result<Served, Box<dyn Error>> {
         stopping_coediting.await;
         saving.stop().await;
     });
+    // Setup in this run gives the server its address later on.
+    let (address_known, server_address) =
+        watch::channel(settings.as_ref().map(|settings| settings.name.to_string()));
     let modules = modules::start(
         modules::all(),
         &Services {
@@ -397,6 +400,7 @@ async fn serve() -> Result<Served, Box<dyn Error>> {
             events: events.clone(),
             live: live.clone(),
             link_origin: link_sharing.origin(),
+            server_address,
             takeout: imports.clone(),
             packs,
         },
@@ -545,6 +549,7 @@ async fn serve() -> Result<Served, Box<dyn Error>> {
         }
         (None, None) => unreachable!("a server without a name or owner runs the wizard"),
     };
+    address_known.send_replace(Some(settings.name.to_string()));
 
     serve_https(
         state,

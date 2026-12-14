@@ -113,6 +113,7 @@ async fn start() -> Server {
             events: events.clone(),
             live: live.clone(),
             link_origin: watch::channel(None).1,
+            server_address: watch::channel(None).1,
             thumbnails: thumbnails.clone(),
             texts: Texts::open(
                 db,

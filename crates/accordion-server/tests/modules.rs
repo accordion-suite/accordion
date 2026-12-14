@@ -109,6 +109,7 @@ async fn start() -> Server {
             events: events.clone(),
             live: live.clone(),
             link_origin: tokio::sync::watch::channel(None).1,
+            server_address: tokio::sync::watch::channel(None).1,
             thumbnails: thumbnails.clone(),
             texts: Texts::open(
                 db,

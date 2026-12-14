@@ -140,6 +140,19 @@ It's built in three parts: reading, then writing and delivery between people on 
 
 A message's own page never runs inside Accordion's. The sandbox writes its HTML again with only the tags, attributes, and styles that can't run or fetch anything, and the browser shows that in a frame with scripts off. Pictures from the internet aren't loaded, since they tell the sender when and where a message was opened. Whether to offer them is for step 3, when mail from outside arrives.
 
+### Writing and delivering here
+
+Built on December 14, 2026:
+
+- **A draft is a message in Drafts,** so lists, conversations, and the Maildir show it without knowing about drafts. Mail apps will too. A stored message never changes, so each save stores a new one in its place. What the person wrote, and the files they added, are kept beside it, and its message holds only the text, so typing doesn't write a large attachment again and again. An attachment joins the message when it's sent.
+- **Nothing is kept until something is written,** and a draft that's emptied again goes. Each save names the version it was made from. If another window saved the draft since, the writer chooses which to keep.
+- **Sending commits once.** In one transaction, the whole message goes to Sent, its draft goes, and each person it's for gets a row in a queue. Another transaction puts the message in their Inbox and takes the row away, so a crash anywhere leaves a draft or a sent message, and nobody gets it twice. The queue is the one that will hold mail for other servers in step 3.
+- **A full account waits.** Its mail is tried for three days, and the sender's copy says who it hasn't reached. After that, they get a message saying so.
+- **Blind copies stay blind.** Only the sender's own copy has the Bcc line.
+- **What's quoted is written again by the sandbox,** like a message that's shown, with its styles kept to itself. A quoted message shows under the text and can be left out, but not edited, since a newsletter wouldn't survive it. Pictures from the internet are left out of it too, which step 3 has to settle for mail that's forwarded.
+- **Addresses outlive the server's name.** They're written into messages for good, so Mail remembers every name the server has had. A server with no name yet uses `accordion.local`.
+- **For now, mail goes only to people on the server.** Other addresses are marked as they're typed, and refused when the message is sent.
+
 ### Receiving and sending
 
 - **Receiving is a process of its own,** in the sandbox, with no access to anyone's data. It speaks SMTP on port 25, checks SPF, DKIM, and DMARC, and passes the server whole messages and what it found.

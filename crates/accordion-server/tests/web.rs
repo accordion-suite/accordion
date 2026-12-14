@@ -118,6 +118,7 @@ async fn start_with(web: bool, change: impl FnOnce(&Path)) -> Server {
             events: events.clone(),
             live: Live::new(db.clone(), &identity),
             link_origin: tokio::sync::watch::channel(None).1,
+            server_address: tokio::sync::watch::channel(None).1,
             thumbnails: thumbnails.clone(),
             texts: Texts::open(
                 db,
