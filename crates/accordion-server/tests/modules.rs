@@ -248,6 +248,18 @@ async fn turns_notes_off_and_on_without_a_restart() {
 
     assert_eq!(page["modules"][2]["id"], "docs");
 
+    // Mail is off until an admin turns it on.
+    assert_eq!(page["modules"][3]["id"], "mail");
+    assert_eq!(page["modules"][3]["on"], false);
+    let mail = "/api/mail/mailboxes";
+    let status = server.get(&cookie, mail).await.status();
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    for (on, status) in [(true, StatusCode::OK), (false, StatusCode::NOT_FOUND)] {
+        let response = server.switch(&cookie, "mail", json!({ "on": on })).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(server.get(&cookie, mail).await.status(), status);
+    }
+
     // Drive can't go while Notes and Docs keep their files there.
     let response = server
         .switch(&cookie, "drive", json!({ "on": false }))
@@ -320,13 +332,13 @@ async fn turns_notes_off_and_on_without_a_restart() {
         .iter()
         .filter(|event| event["action"] == "module_changed")
         .count();
-    assert_eq!(changes, 5);
+    assert_eq!(changes, 7);
 }
 
 #[tokio::test]
 async fn unknown_modules_arent_found() {
     let server = start().await;
     let cookie = server.sign_in().await;
-    let response = server.switch(&cookie, "mail", json!({ "on": true })).await;
+    let response = server.switch(&cookie, "chess", json!({ "on": true })).await;
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
 }

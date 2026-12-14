@@ -21,14 +21,14 @@ Like the instrument, the suite folds out. Start with Drive and Notes on a Raspbe
 |---|---|---|---|---|
 | **Accordion Drive** | Google Drive | 1.0 | In testing | WebDAV, plain files on disk |
 | **Accordion Docs** | Google Docs | 1.0 | In testing | HTML files with comments; opens .docx, .odt, .rtf, .md, and web pages; .docx, .odt, .md, and .pdf downloads |
-| **Accordion Mail** | Gmail | 1.0 | Planned | IMAP, SMTP, JMAP, Maildir, Sieve |
+| **Accordion Mail** | Gmail | 1.0 | Being built | IMAP, SMTP, JMAP, Maildir, Sieve |
 | **Accordion Notes** | Google Keep | 1.0 | In testing | Markdown files with YAML front matter |
 | **Accordion Calendar** | Google Calendar | 1.5 | Planned | CalDAV, iCal |
 | **Accordion Contacts** | Google Contacts | 1.5 | Planned | CardDAV, vCard |
 | **Accordion Photos** | Google Photos | 2.0 | Planned | Original files with sidecar metadata |
 | **Accordion Sheets** | Google Sheets | 2.0 | Planned | .xlsx, .ods, .csv |
 
-Every module ships with the suite. The admin turns modules on or off in Settings, under **Modules**, without a restart, and users see only the ones that are on. A module that's off uses no memory, and its data stays on disk and in backups.
+Every module ships with the suite. The admin turns modules on or off in Settings, under **Modules**, without a restart, and users see only the ones that are on. Mail starts off, since it's still being built. A module that's off uses no memory, and its data stays on disk and in backups.
 
 Each app keeps its files in a top folder of its own, which Drive shows as a tab below **My Drive**, such as **Notes** or **Docs**. They're ordinary files, so they sync to computers and open in other programs ([decision 32](docs/decisions/0032-a-place-for-each-apps-files.md)).
 
@@ -114,10 +114,10 @@ This repository holds the suite: the server, installer, setup wizard, packaging,
 | `accordion-drive` | Drive |
 | `accordion-docs` | Docs |
 | `accordion-notes` | Notes |
+| `accordion-mail` | Mail (being built) |
 | `accordion-web` | Web app, with every module's pages |
 | `accordion-desktop` | Desktop sync app |
 | `accordion-umbrel` | The umbrelOS app store |
-| `accordion-mail` | Mail (planned) |
 | `accordion-android`, `accordion-ios` | Mobile apps (planned) |
 
 Please open issues here, whichever module they're about.

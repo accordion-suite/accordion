@@ -37,6 +37,7 @@ pub fn all() -> Vec<Box<dyn Module>> {
         Box::new(accordion_drive::Drive),
         Box::new(accordion_notes::Notes),
         Box::new(accordion_docs::Docs),
+        Box::new(accordion_mail::Mail),
     ]
 }
 
@@ -99,7 +100,7 @@ pub async fn start(
         assert!(ids.insert(id), "two modules have the ID {id}");
     }
     services.db.migrate("modules", MIGRATIONS).await?;
-    let off = turned_off(&services.db).await?;
+    let switches = switches(&services.db).await?;
     let inner = Arc::new(Inner {
         all: modules,
         services: services.clone(),
@@ -110,7 +111,8 @@ pub async fn start(
     {
         let mut running = inner.running.lock().await;
         for module in &inner.all {
-            if off.contains(module.id()) {
+            let on = switches.get(module.id()).copied();
+            if !on.unwrap_or_else(|| module.starts_on()) {
                 tracing::info!("{} is turned off", module.name());
                 continue;
             }
@@ -136,14 +138,15 @@ pub async fn start(
     Ok(modules)
 }
 
-/// The modules an admin turned off.
-async fn turned_off(db: &Database) -> Result<HashSet<String>, db::Error> {
+/// The modules an admin turned on or off. The rest are as
+/// [`Module::starts_on`] says.
+async fn switches(db: &Database) -> Result<HashMap<String, bool>, db::Error> {
     db.read(|conn| {
-        let mut statement = conn.prepare("SELECT id FROM modules_switches WHERE turned_on = 0")?;
-        let off = statement
-            .query_map([], |row| row.get(0))?
+        let mut statement = conn.prepare("SELECT id, turned_on FROM modules_switches")?;
+        let switches = statement
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
             .collect::<Result<_, _>>()?;
-        Ok(off)
+        Ok(switches)
     })
     .await
 }

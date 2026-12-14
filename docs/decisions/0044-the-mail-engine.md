@@ -127,6 +127,19 @@ A message is whatever a stranger chose to send, so Accordion reads it in the san
 
 Threads come from what each message says it replies to, with the same subject under any `Re:` or `Fwd:`. When a late message joins two threads, they become one.
 
+### The web client
+
+Chosen by the developer on December 14, 2026:
+
+- **A conversation opens in place of the list,** as in Gmail, so nobody has to learn a new way to read mail.
+- **Writing happens in a window over the page,** so another message can be looked up meanwhile. On a phone it fills the screen.
+- **Everyone has an address from the start,** made from their username and the server's own name, such as `sam@home.example.com`. An own domain adds a new address later, and old messages can still be answered.
+- **Settings for each come later,** as Outlook has them: conversations or single messages, the reading pane beside or below the list, and where writing opens.
+
+It's built in three parts: reading, then writing and delivery between people on the same server, then search, filters, and notifications.
+
+A message's own page never runs inside Accordion's. The sandbox writes its HTML again with only the tags, attributes, and styles that can't run or fetch anything, and the browser shows that in a frame with scripts off. Pictures from the internet aren't loaded, since they tell the sender when and where a message was opened. Whether to offer them is for step 3, when mail from outside arrives.
+
 ### Receiving and sending
 
 - **Receiving is a process of its own,** in the sandbox, with no access to anyone's data. It speaks SMTP on port 25, checks SPF, DKIM, and DMARC, and passes the server whole messages and what it found.

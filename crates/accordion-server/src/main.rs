@@ -130,6 +130,16 @@ fn main() -> ExitCode {
             let code = accordion_docs::import::main(args);
             return ExitCode::from(u8::try_from(code).unwrap_or(1));
         }
+        // Reads, shows, and takes files out of a message, inside the sandbox
+        // (decision 44).
+        Some(command)
+            if command
+                .to_str()
+                .is_some_and(|command| accordion_mail::COMMANDS.contains(&command)) =>
+        {
+            let code = accordion_mail::answer(&command, args).unwrap_or(1);
+            return ExitCode::from(u8::try_from(code).unwrap_or(1));
+        }
         // Reads Google Takeout's archives, inside the sandbox (decision 34),
         // with every module's products, so a plan doesn't depend on which
         // are on. The server tells it which to use.
