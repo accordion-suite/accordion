@@ -98,7 +98,7 @@ Cons:
 Stalwart was the first recommendation, because lost mail is the costliest mistake and its delivery code is already proven. So the plan below orders the work to carry that risk as late and as slowly as possible:
 
 - **Storing never waits on understanding.** A message is saved whole, flushed to disk, and only then read. One that can't be read is still there, whole, to download.
-- **The riskiest parts come last.** Sending goes through a server people already trust before Accordion delivers by itself, and IMAP comes after the web client has shaken out the store.
+- **The riskiest parts come late.** Mail goes between people on the same server before it goes anywhere else, and IMAP comes after the web client has shaken out the store.
 - **Parts come from libraries** wherever a good one exists: `mail-parser` for messages, `mail-auth` for DKIM, SPF, and DMARC, `mail-send` and `smtp-proto` for SMTP, and `imap-codec` for IMAP.
 
 ### Storing messages
@@ -138,7 +138,7 @@ Chosen by the developer on December 14, 2026:
 
 It's built in three parts: reading, then writing and delivery between people on the same server, then search, filters, and notifications.
 
-A message's own page never runs inside Accordion's. The sandbox writes its HTML again with only the tags, attributes, and styles that can't run or fetch anything, and the browser shows that in a frame with scripts off. Pictures from the internet aren't loaded, since they tell the sender when and where a message was opened. Whether to offer them is for step 3, when mail from outside arrives.
+A message's own page never runs inside Accordion's. The sandbox writes its HTML again with only the tags, attributes, and styles that can't run or fetch anything, and the browser shows that in a frame with scripts off. Pictures from the internet aren't loaded, since they tell the sender when and where a message was opened. Step 3 offers them when someone asks.
 
 ### Writing and delivering here
 
@@ -185,8 +185,17 @@ The first try at this was far slower. An index added for searching was also usab
 - **Receiving is a process of its own,** in the sandbox, with no access to anyone's data. It speaks SMTP on port 25, checks SPF, DKIM, and DMARC, and passes the server whole messages and what it found.
 - **The server says yes to a sender only after a message is stored,** so a crash means the sender tries again rather than mail lost.
 - **Port 25 is off until an admin sets up a domain,** and forwarded by the router as link sharing's port is ([decision 22](0022-link-sharing.md)).
-- **Setup suggests how to send.** A test during domain setup checks whether port 25 is open both ways, whether the address's reverse name matches, and whether the address is on a blocklist. If all is well, it suggests sending directly. Otherwise, it suggests a relay the admin signs up for, and says why. The admin chooses, and can change it later.
+- **Mail goes out directly, and a relay is there to fall back on.** The developer chose this on December 14, 2026, since a relay company can read every message that passes through it. Setup checks that port 25 is open both ways, and that the address has a name that points back to it, which [Google asks of every sender](https://support.google.com/mail/answer/81126). It warns when that name is the provider's generic one, since some servers distrust those. Then the admin sends test messages to accounts elsewhere and says where they landed. When servers refuse the mail, the admin can sign up with a relay and use it for those servers only, or for everything.
+- **Accordion can't check whether a home is on a blocklist.** Spamhaus lists home addresses as ones that shouldn't send directly, and its [free lookups refuse addresses with generic names](https://www.spamhaus.org/faqs/dnsbl-usage/). Setup links to its page, where an admin can look and, with a static address, ask to be taken off.
 - **Outgoing mail waits in a queue in the database,** with retries over several days, and the sender is told if it never gets through.
+
+Also chosen by the developer on December 14, 2026, for mail from outside:
+
+- **Mail that fails the sender checks goes to Spam with a warning,** rather than being refused, since forwarding and mailing lists break those checks for real mail. Only mail pretending to be from the server's own domain is refused.
+- **The spam filter learns from what each person marks,** on the server, and asks no blocklist. A blocklist can be added later, off at first.
+- **Pictures from the internet stay hidden until someone asks for them.** Then the server fetches them, so the sender sees the server's address and not the reader's device.
+
+It's built in four parts: sending, with domains, records, keys, and addresses; receiving; spam and pictures; then the relay, stricter encryption between servers, and reports about fakes.
 
 ### Mail apps
 
@@ -194,7 +203,7 @@ The server speaks IMAP and takes mail to send, on ports 993 and 465, with its ow
 
 ### The Network page
 
-Sending, receiving, and the lookups Mail needs are each listed ([decision 11](0011-the-network-page.md)). Blocklist lookups tell the lists which servers send to this one, so they get their own switch.
+Sending, receiving, fetching pictures, and the lookups Mail needs are each listed ([decision 11](0011-the-network-page.md)). Blocklists aren't asked. If they're added, they get a switch of their own, since each lookup tells the list which server sent mail to this one.
 
 ### Build order
 
