@@ -153,6 +153,33 @@ Built on December 14, 2026:
 - **Addresses outlive the server's name.** They're written into messages for good, so Mail remembers every name the server has had. A server with no name yet uses `accordion.local`.
 - **For now, mail goes only to people on the server.** Other addresses are marked as they're typed, and refused when the message is sent.
 
+### Finding
+
+Built on December 14, 2026:
+
+- **Words are found anywhere in a message:** its subject, who it's from and to, its text, and its attachments' names. What's inside an attachment isn't searched yet.
+- **The index is SQLite's, in a file of Mail's own in the cache folder,** as files' text is ([decision 20](0020-search.md)). Core opens it the same way and takes typed words the same way, so a search works alike in every app. It's keyed by message rather than by contents, since people get copies of the same message and each must find only their own. Backups leave it out, and Mail fills it again when it's missing.
+- **The index says only which messages have the words.** Where a message is, whether it's read, and when it came are in the main database, so a filter is right even while the index is catching up.
+- **A search lists conversations newest first,** like any other list, where their newest matching message is, and shows the words around the match. It looks everywhere but Trash and Spam unless it's told to look there.
+- **Filters are chips, not words to learn** such as `from:sam`, as decision 20 chose for Drive. Every list has **Unread**, **Starred**, and **Has an attachment**. The search page adds where to look, who it's from and to, and when it came. They're in the page's address, so going back or a bookmark finds the same messages.
+- **Gmail's keyboard shortcuts work,** and can be turned off, since single keys get pressed by accident and by speech input.
+- **The bell holds new messages until they're read,** taken out of it, or moved out of Inbox. Mail keeps that with the message, not in the event log ([decision 18](0018-the-event-log.md)), so a deleted message leaves nothing behind. The browser can show new mail as the device's own notifications, once the person allows it.
+- **Mail counts in Drive's Storage page,** as a kind of its own beside photos and documents.
+
+Measured with 100,000 messages of 40 to 900 words in one person's mail, on the developer's PC. The spec asks for first results in under 500 ms.
+
+| A page of | Time |
+|---|---|
+| Inbox, or a filter alone | 3–13 ms |
+| A word in 20 messages | 6 ms |
+| A word in 1,666 messages | 12 ms |
+| Mail from one person, 10,000 messages | 12 ms |
+| A word in every message | 60–80 ms |
+
+The first search for a word after a restart took up to 0.7 seconds, while the index was read from disk. The index takes 406 MB. It isn't measured on a Raspberry Pi yet.
+
+The first try at this was far slower. An index added for searching was also usable by the queries that list conversations, and SQLite chose it, so each row went through every message. Those queries now name the index they need.
+
 ### Receiving and sending
 
 - **Receiving is a process of its own,** in the sandbox, with no access to anyone's data. It speaks SMTP on port 25, checks SPF, DKIM, and DMARC, and passes the server whole messages and what it found.
