@@ -25,6 +25,7 @@ use serde::Serialize;
 use tokio::sync::watch;
 
 use crate::AppState;
+use crate::internet::{FAILING_FOR, Internet, MailHealth};
 use crate::link_sharing::{LinkHealth, LinkSharing};
 use crate::remote::{RemoteAccess, RemoteHealth};
 use crate::updates::{CheckResult, UpdateStatus};
@@ -65,6 +66,8 @@ pub struct Health {
     pub search: Option<watch::Receiver<TextStatus>>,
     /// Remote access, which reports once the server serves its name.
     pub remote: Option<RemoteAccess>,
+    /// Sending mail, which reports once a module does.
+    pub internet: Option<Internet>,
     /// Link sharing, which reports once the server serves its routes.
     pub link_sharing: Option<LinkSharing>,
     /// Transcribing voice memos, once the server is running.
@@ -182,6 +185,9 @@ impl Health {
         if let Some(links) = self.link_sharing.as_ref().and_then(LinkSharing::health) {
             checks.push(link_check(&links, now));
         }
+        if let Some(mail) = self.internet.as_ref().and_then(Internet::health) {
+            checks.push(mail_check(&mail, now));
+        }
         if let Some(check) = self
             .transcripts
             .as_ref()
@@ -207,6 +213,43 @@ impl Health {
         }
         checks
     }
+}
+
+fn mail_check(health: &MailHealth, now: SystemTime) -> Check {
+    let check = |state, summary| Check {
+        id: "mail",
+        title: "Sending mail",
+        state,
+        summary,
+    };
+    let failing = health
+        .failing_since
+        .and_then(|since| now.duration_since(since).ok())
+        .filter(|failing| *failing > FAILING_FOR);
+    if let Some(failing) = failing {
+        return check(
+            Level::Warning,
+            format!(
+                "Accordion hasn't reached any other mail server for {}. Messages wait, and go \
+                 out once it can. If this goes on, ask your internet provider whether it blocks \
+                 port 25.",
+                in_words(failing)
+            ),
+        );
+    }
+    if let Some(problem) = &health.record_problem {
+        return check(
+            Level::Warning,
+            format!(
+                "Accordion couldn't update the address record other mail servers know this one \
+                 by, so they may refuse its mail. {problem}"
+            ),
+        );
+    }
+    check(
+        Level::Ok,
+        "Mail goes out to other mail servers. Settings, under Mail, has more.".to_owned(),
+    )
 }
 
 pub(crate) fn link_check(health: &LinkHealth, now: SystemTime) -> Check {
@@ -1200,6 +1243,7 @@ mod tests {
         address: Option<AddressStatus>,
     ) -> Health {
         Health {
+            internet: None,
             name: Some(NameHealth {
                 name: "accordion.example.com".parse().unwrap(),
                 authority,
@@ -1862,5 +1906,23 @@ mod tests {
         assert_eq!(in_words(Duration::from_secs(5 * 60)), "five minutes");
         assert_eq!(in_words(Duration::from_secs(90 * 60)), "one hour");
         assert_eq!(in_words(30 * DAY), "30 days");
+    }
+
+    #[test]
+    fn says_when_mail_cant_get_out() {
+        let health = |hours: u64, problem: Option<&str>| MailHealth {
+            record_problem: problem.map(str::to_owned),
+            failing_since: (hours > 0).then(|| now() - Duration::from_secs(hours * 3600)),
+        };
+        let check = |hours, problem| mail_check(&health(hours, problem), now());
+        assert_eq!(check(0, None).state, Level::Ok);
+        // One server that's down is nothing to do with this one.
+        assert_eq!(check(1, None).state, Level::Ok);
+        let failing = check(30, Some("It broke."));
+        assert_eq!(failing.state, Level::Warning);
+        assert!(failing.summary.contains("for 30 hours"));
+        let record = check(0, Some("It broke."));
+        assert_eq!(record.state, Level::Warning);
+        assert!(record.summary.ends_with("It broke."));
     }
 }

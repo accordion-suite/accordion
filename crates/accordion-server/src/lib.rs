@@ -10,6 +10,7 @@ mod directory;
 mod groups;
 pub mod health;
 mod home;
+pub mod internet;
 pub mod link_sharing;
 mod live;
 mod log;

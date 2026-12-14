@@ -99,7 +99,7 @@ Stalwart was the first recommendation, because lost mail is the costliest mistak
 
 - **Storing never waits on understanding.** A message is saved whole, flushed to disk, and only then read. One that can't be read is still there, whole, to download.
 - **The riskiest parts come late.** Mail goes between people on the same server before it goes anywhere else, and IMAP comes after the web client has shaken out the store.
-- **Parts come from libraries** wherever a good one exists: `mail-parser` for messages, `mail-auth` for DKIM, SPF, and DMARC, `mail-send` and `smtp-proto` for SMTP, and `imap-codec` for IMAP.
+- **Parts come from libraries** wherever a good one exists: `mail-parser` for messages, `mail-auth` for DKIM, SPF, and DMARC, and `imap-codec` for IMAP.
 
 ### Storing messages
 
@@ -186,7 +186,7 @@ The first try at this was far slower. An index added for searching was also usab
 - **The server says yes to a sender only after a message is stored,** so a crash means the sender tries again rather than mail lost.
 - **Port 25 is off until an admin sets up a domain,** and forwarded by the router as link sharing's port is ([decision 22](0022-link-sharing.md)).
 - **Mail goes out directly, and a relay is there to fall back on.** The developer chose this on December 14, 2026, since a relay company can read every message that passes through it. Setup checks that port 25 is open both ways, and that the address has a name that points back to it, which [Google asks of every sender](https://support.google.com/mail/answer/81126). It warns when that name is the provider's generic one, since some servers distrust those. Then the admin sends test messages to accounts elsewhere and says where they landed. When servers refuse the mail, the admin can sign up with a relay and use it for those servers only, or for everything.
-- **Accordion can't check whether a home is on a blocklist.** Spamhaus lists home addresses as ones that shouldn't send directly, and its [free lookups refuse addresses with generic names](https://www.spamhaus.org/faqs/dnsbl-usage/). Setup links to its page, where an admin can look and, with a static address, ask to be taken off.
+- **Accordion can't check whether a home is on a blocklist.** Spamhaus lists home addresses as ones that shouldn't send directly, and its [free lookups refuse addresses with generic names](https://www.spamhaus.org/faqs/dnsbl-usage/). Setup links to [its page](https://check.spamhaus.org/), where an admin can look and, with a static address, ask to be taken off.
 - **Outgoing mail waits in a queue in the database,** with retries over several days, and the sender is told if it never gets through.
 
 Also chosen by the developer on December 14, 2026, for mail from outside:
@@ -196,6 +196,25 @@ Also chosen by the developer on December 14, 2026, for mail from outside:
 - **Pictures from the internet stay hidden until someone asks for them.** Then the server fetches them, so the sender sees the server's address and not the reader's device.
 
 It's built in four parts: sending, with domains, records, keys, and addresses; receiving; spam and pictures; then the relay, stricter encryption between servers, and reports about fakes.
+
+### Sending from your own domain
+
+Built on December 14, 2026, as the first of those parts:
+
+- **An admin sets up a domain in Settings, under Mail,** in four steps: its name, whether mail gets out, its records, and everyone's address. Nothing about the domain's mail changes until they choose **Change records**, and leaving partway keeps what's done.
+- **Accordion changes only its own part of the records.** It adds this server to the SPF record that's there, adds its key, and adds a DMARC record only if there's none. Removing the domain takes out what it added. When the server's DNS token can't change the domain, the page shows the records to copy.
+- **Nobody sends from a domain until other servers see its records.** Accordion asks the domain's own name servers, since others can keep an old answer for hours.
+- **The mail server has a name of its own,** `mail.` and the server's name, which Accordion keeps pointed at the public address. That makes the address public, as it is for any mail server.
+- **Each domain has its own key,** kept in the database and its backups. Its name in DNS is random, so two servers can send for one domain.
+- **Everyone gets an address at every domain:** their username, until an admin changes it. Someone's earlier address goes on reaching them until somebody else gets it.
+- **People at the domain who aren't on this server get their mail where they always have,** until receiving is built.
+- **Accordion speaks SMTP itself,** in about 500 lines. `mail-send` gives up on everyone a message is for when one address is refused, and has no limit on how long a server's answer can be.
+- **Encryption is used whenever the other server offers it,** without checking its certificate, as mail servers generally do. Refusing a bad one would mean sending in the clear instead. Domains that ask for more come with the relay part.
+- **A message can arrive twice, but not go missing.** If the connection breaks after a server took a message and before it said so, Accordion sends it again.
+- **A refusal comes back as a message in the sender's Inbox,** with what the other server said. One that asks to wait gets it again for four days, and the conversation says so meanwhile.
+- **Tests say what a server did, and a person says where it landed.** Nothing tells a sender that a message went to spam.
+
+Modules ask the server for lookups, records, and connections rather than making their own. That keeps the Network page's list complete, and lets tests stand in for the internet.
 
 ### Mail apps
 

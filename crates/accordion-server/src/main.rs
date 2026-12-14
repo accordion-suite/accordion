@@ -336,6 +336,8 @@ async fn serve() -> Result<Served, Box<dyn Error>> {
         }
     };
 
+    let internet = accordion_server::internet::Internet::default();
+
     // Upkeep starts by rebuilding the plain view of everyone's files, in
     // case the server stopped partway through a change.
     let health = Health {
@@ -346,6 +348,7 @@ async fn serve() -> Result<Served, Box<dyn Error>> {
         thumbnails: Some(thumbnails.status()),
         search: Some(texts.status()),
         remote: Some(remote.clone()),
+        internet: Some(internet.clone()),
         link_sharing: Some(link_sharing.clone()),
         transcripts: Some(TranscriptHealth {
             status: transcripts.status(),
@@ -401,6 +404,7 @@ async fn serve() -> Result<Served, Box<dyn Error>> {
             live: live.clone(),
             link_origin: link_sharing.origin(),
             server_address,
+            internet: Arc::new(internet.clone()),
             takeout: imports.clone(),
             packs,
         },
@@ -813,6 +817,15 @@ where
             work.await;
         }
     };
+    let internet = match &state.health.internet {
+        Some(internet) => Some(internet.start(&settings, until_stopped())?),
+        None => None,
+    };
+    let internet_work = async {
+        if let Some(work) = internet {
+            work.await;
+        }
+    };
     let tls_config = tls::server_config(certs);
     let app = router(state, &site);
     let tunnel_servers = async {
@@ -845,6 +858,7 @@ where
         tunnel_servers,
         remote_work,
         links_work,
+        internet_work,
     );
     Ok(())
 }

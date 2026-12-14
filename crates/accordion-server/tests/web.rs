@@ -119,6 +119,7 @@ async fn start_with(web: bool, change: impl FnOnce(&Path)) -> Server {
             live: Live::new(db.clone(), &identity),
             link_origin: tokio::sync::watch::channel(None).1,
             server_address: tokio::sync::watch::channel(None).1,
+            internet: std::sync::Arc::new(accordion_module::internet::Offline),
             thumbnails: thumbnails.clone(),
             texts: Texts::open(
                 db,

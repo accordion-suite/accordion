@@ -8,3 +8,9 @@ edition = "2024"
 license = "AGPL-3.0-or-later"
 repository = "https://github.com/accordion-suite/accordion"
 publish = false
+
+# Making a mail domain's key takes many seconds without this.
+[profile.dev.package.crypto-bigint]
+opt-level = 3
+[profile.dev.package.crypto-primes]
+opt-level = 3

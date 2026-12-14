@@ -54,6 +54,7 @@ async fn start_with(
     }
 
     let health = Health {
+        internet: None,
         name: Some(NameHealth {
             name: HOST.parse().unwrap(),
             authority: Authority::LetsEncryptStaging,

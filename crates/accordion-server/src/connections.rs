@@ -127,6 +127,8 @@ struct NetworkView {
     remote: Option<crate::remote::RemoteNetwork>,
     /// Link sharing's connections, while it's on.
     links: Option<crate::link_sharing::LinkNetwork>,
+    /// Sending mail to other servers, while there's a domain to send from.
+    mail: Option<crate::internet::MailNetwork>,
     /// The speech model's download, while transcribing is on.
     models: Option<ModelsView>,
     /// Languages for reading scans and pictures, while any must download.
@@ -352,6 +354,11 @@ async fn status(
             .link_sharing
             .as_ref()
             .and_then(crate::link_sharing::LinkSharing::network),
+        mail: state
+            .health
+            .internet
+            .as_ref()
+            .and_then(crate::internet::Internet::network),
         models: state.health.transcripts.as_ref().and_then(|transcripts| {
             use accordion_core::transcripts::State;
             let status = transcripts.status.borrow();

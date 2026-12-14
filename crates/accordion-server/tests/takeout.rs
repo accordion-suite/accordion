@@ -114,6 +114,7 @@ async fn start() -> Server {
             live: live.clone(),
             link_origin: watch::channel(None).1,
             server_address: watch::channel(None).1,
+            internet: std::sync::Arc::new(accordion_module::internet::Offline),
             thumbnails: thumbnails.clone(),
             texts: Texts::open(
                 db,

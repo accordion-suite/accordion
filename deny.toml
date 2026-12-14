@@ -31,6 +31,12 @@ ignore = [
     # affected either way. x25519-dalek 2.0.1 still needs version 4. Drop
     # this when it moves to curve25519-dalek 5.
     "RUSTSEC-2026-0620",
+    # rsa before 0.10 takes time that depends on the private key, which
+    # someone who watches many signatures could use. Only mail-auth still
+    # uses it, to check others' signatures, which needs no private key. Mail
+    # makes its keys with 0.10, and ring signs. Drop this when mail-auth
+    # moves to 0.10.
+    "RUSTSEC-2023-0071",
 ]
 
 [licenses]
