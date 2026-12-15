@@ -234,6 +234,19 @@ Built on December 15, 2026, as the second of those parts:
 
 `ACCORDION_MAIL_LISTEN` listens elsewhere, such as `127.0.0.1:2525`, for trying Mail without root. The router isn't asked to forward that port.
 
+### Spam and pictures
+
+Built on December 15, 2026, as the third of those parts:
+
+- **Each person's filter learns from what they mark,** on the server, and asks nobody else. The receiver in the sandbox reads a message's words as it arrives: its subject, who it's from, where its links go, its files' kinds, and its text. It passes them to the server as numbers, the start of each word's SHA-256, which stay with the message.
+- **It works out how likely a message is to be spam** as SpamBayes and bogofilter do: Gary Robinson's way of weighing each word by how often it was in spam and in good mail, with Fisher's way of putting the most telling 150 together. A message goes to Spam at 0.9 or more, since good mail in Spam is worse than spam in the Inbox.
+- **Report spam teaches it spam, and Not spam teaches it good mail,** as does mail someone read and kept for a week. Marking a message again changes what it learned rather than adding to it, and undoing a mark takes the lesson back. It acts only once it has learned from 10 spam messages and 20 good ones.
+- **Mail from someone the person has written to, that passed the checks, is never the filter's to move.** One it moves says so when it's opened: "This looks like messages you marked as spam." Each person can start their filter over in Settings, under **Mail** > **Spam and pictures**.
+- **Pictures from the internet wait until someone asks,** and the page says how many there are. **Show pictures** asks for the page again with each picture's address replaced by its place in the message, so the browser only asks this server, and the server fetches only addresses the reader's own message has. Showing them still tells the sender the message was opened, and the bar says so.
+- **Fetching reaches only the public internet.** The server looks up the name itself, connects only to public addresses that aren't its own, checks every redirect the same way, uses only ports 80 and 443, and sends no cookies or referrer. What comes back is shown only if it starts like a PNG, JPEG, GIF, WebP, AVIF, or BMP picture, with a policy that runs nothing. The server keeps pictures it fetched for an hour, so opening a message again doesn't fetch them again.
+- **Always from this sender** keeps the sender on the person's list, which Settings shows. It doesn't apply to mail that failed the checks, since someone could be pretending to be the sender, or to mail in Spam.
+- **A forward keeps the pictures where they are,** since the person it goes to decides for themselves. An answer leaves them out of the quote.
+
 ### Mail apps
 
 The server speaks IMAP and takes mail to send, on ports 993 and 465, with its own certificate and app passwords ([decision 3](0003-sessions-and-tokens.md)). They answer on the home network and through the tunnel.

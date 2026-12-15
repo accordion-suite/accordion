@@ -20,7 +20,8 @@ use accordion_gateway::lookups::{self, Lookups};
 use accordion_gateway::port_mapping::{Forward, PortMapper, PortStatus, Protocol};
 use accordion_module::BoxFuture;
 use accordion_module::internet::{
-    Arrival, Connection, Encrypt, LookupError, MailServer, Published, Receiving, RecordsError,
+    Arrival, Connection, Encrypt, FetchError, Fetched, LookupError, MailServer, Published,
+    Receiving, RecordsError,
 };
 use serde::Serialize;
 use tokio::io::AsyncWriteExt;
@@ -29,6 +30,7 @@ use tokio::sync::{mpsc, watch};
 use tokio_rustls::TlsAcceptor;
 
 use crate::connections::{LastView, millis};
+use crate::web_fetch::WebFetcher;
 
 /// Cloning it is cheap.
 #[derive(Clone)]
@@ -47,6 +49,10 @@ pub struct Internet {
     receiving: Arc<watch::Sender<Receiving>>,
     /// When mail last came, since the server started.
     last_arrival: Arc<Mutex<Option<SystemTime>>>,
+    /// Made when a module first fetches something.
+    fetcher: Arc<OnceLock<Result<WebFetcher, String>>>,
+    /// When something was last fetched, and whether it came.
+    last_fetch: Arc<Mutex<Option<(SystemTime, bool)>>>,
 }
 
 /// The port other mail servers deliver to.
@@ -87,6 +93,8 @@ impl Default for Internet {
             arrivals: Arc::new(watch::channel(None).0),
             receiving: Arc::default(),
             last_arrival: Arc::default(),
+            fetcher: Arc::default(),
+            last_fetch: Arc::default(),
         }
     }
 }
@@ -306,6 +314,15 @@ impl Internet {
                         .map(millis),
                 }
             }),
+            fetch_last: self
+                .last_fetch
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .map(|(at, ok)| LastView {
+                    at: millis(at),
+                    ok,
+                    problem: None,
+                }),
         })
     }
 }
@@ -365,6 +382,9 @@ pub struct MailNetwork {
     sending_last: Option<LastView>,
     /// Mail from other servers, while there's a domain to take it for.
     receiving: Option<ReceivingNetwork>,
+    /// Pictures fetched for someone reading a message, since the server
+    /// started.
+    fetch_last: Option<LastView>,
 }
 
 /// Listening for mail, for the Network page.
@@ -539,6 +559,26 @@ impl accordion_module::Internet for Internet {
             let stream = TcpStream::connect(to).await?;
             note(true);
             Ok(stream)
+        })
+    }
+
+    fn fetch(&self, address: &str, max: usize) -> BoxFuture<Result<Fetched, FetchError>> {
+        let fetcher = self
+            .fetcher
+            .get_or_init(|| WebFetcher::new(self.lookups.clone(), self.published.subscribe()))
+            .clone();
+        let (address, last) = (address.to_owned(), self.last_fetch.clone());
+        Box::pin(async move {
+            let fetched = fetcher
+                .map_err(FetchError::Failed)?
+                .fetch(&address, max)
+                .await;
+            // An address that isn't public was never tried.
+            if fetched != Err(FetchError::NotPublic) {
+                *last.lock().unwrap_or_else(PoisonError::into_inner) =
+                    Some((SystemTime::now(), fetched.is_ok()));
+            }
+            fetched
         })
     }
 }

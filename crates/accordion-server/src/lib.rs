@@ -34,6 +34,7 @@ pub mod time_zone;
 pub mod transcripts;
 pub mod updates;
 pub mod web;
+mod web_fetch;
 mod welcome;
 
 use std::sync::Arc;
