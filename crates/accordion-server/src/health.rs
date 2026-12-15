@@ -187,6 +187,9 @@ impl Health {
         }
         if let Some(mail) = self.internet.as_ref().and_then(Internet::health) {
             checks.push(mail_check(&mail, now));
+            if let Some(receiving) = &mail.receiving {
+                checks.push(receiving_check(receiving));
+            }
         }
         if let Some(check) = self
             .transcripts
@@ -250,6 +253,38 @@ fn mail_check(health: &MailHealth, now: SystemTime) -> Check {
         Level::Ok,
         "Mail goes out to other mail servers. Settings, under Mail, has more.".to_owned(),
     )
+}
+
+/// Whether other mail servers can deliver here.
+fn receiving_check(receiving: &accordion_module::internet::Receiving) -> Check {
+    let check = |state, summary| Check {
+        id: "mail_in",
+        title: "Receiving mail",
+        state,
+        summary,
+    };
+    match (receiving.port, receiving.forwarded, &receiving.problem) {
+        (None, _, Some(problem)) => check(Level::Warning, problem.clone()),
+        (None, _, None) => check(
+            Level::Ok,
+            "Accordion is starting to listen for mail.".to_owned(),
+        ),
+        (Some(_), Some(false), problem) => check(
+            Level::Warning,
+            format!(
+                "The router didn't agree to send port 25 to this server, so other mail servers \
+                 may not reach it. Forward port 25 to this server in the router's settings.{}",
+                problem
+                    .as_ref()
+                    .map(|why| format!(" {why}"))
+                    .unwrap_or_default()
+            ),
+        ),
+        (Some(_), _, _) => check(
+            Level::Ok,
+            "Accordion listens for mail on port 25. Settings, under Mail, has a test.".to_owned(),
+        ),
+    }
 }
 
 pub(crate) fn link_check(health: &LinkHealth, now: SystemTime) -> Check {
@@ -1913,6 +1948,7 @@ mod tests {
         let health = |hours: u64, problem: Option<&str>| MailHealth {
             record_problem: problem.map(str::to_owned),
             failing_since: (hours > 0).then(|| now() - Duration::from_secs(hours * 3600)),
+            receiving: None,
         };
         let check = |hours, problem| mail_check(&health(hours, problem), now());
         assert_eq!(check(0, None).state, Level::Ok);
@@ -1924,5 +1960,21 @@ mod tests {
         let record = check(0, Some("It broke."));
         assert_eq!(record.state, Level::Warning);
         assert!(record.summary.ends_with("It broke."));
+
+        use accordion_module::internet::Receiving;
+        let listening = |port, forwarded, problem: Option<&str>| {
+            receiving_check(&Receiving {
+                port,
+                forwarded,
+                problem: problem.map(str::to_owned),
+            })
+        };
+        assert_eq!(listening(Some(25), Some(true), None).state, Level::Ok);
+        assert_eq!(listening(Some(25), None, None).state, Level::Ok);
+        let closed = listening(Some(25), Some(false), Some("No router answered."));
+        assert_eq!(closed.state, Level::Warning);
+        assert!(closed.summary.ends_with("No router answered."));
+        let taken = listening(None, None, Some("Port 25 is taken."));
+        assert_eq!(taken.summary, "Port 25 is taken.");
     }
 }

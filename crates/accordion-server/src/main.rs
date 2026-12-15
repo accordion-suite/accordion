@@ -817,8 +817,14 @@ where
             work.await;
         }
     };
+    let tls_config = tls::server_config(certs);
     let internet = match &state.health.internet {
-        Some(internet) => Some(internet.start(&settings, until_stopped())?),
+        Some(internet) => Some(internet.start(
+            &settings,
+            tls_config.clone(),
+            mail_listen()?,
+            until_stopped(),
+        )?),
         None => None,
     };
     let internet_work = async {
@@ -826,7 +832,6 @@ where
             work.await;
         }
     };
-    let tls_config = tls::server_config(certs);
     let app = router(state, &site);
     let tunnel_servers = async {
         if let Some([https, http]) = tunnel.and_then(|tunnel| <[_; 2]>::try_from(tunnel).ok()) {
@@ -1258,6 +1263,23 @@ fn links_listen(unnamed: Option<IpAddr>) -> Result<SocketAddr, String> {
     }
     let ip = unnamed.unwrap_or(IpAddr::V6(std::net::Ipv6Addr::UNSPECIFIED));
     Ok(SocketAddr::new(ip, link_sharing::DEFAULT_LISTEN_PORT))
+}
+
+/// Where mail from other servers comes in: port 25 at every address, or
+/// what `ACCORDION_MAIL_LISTEN` says, for trying Mail without root.
+fn mail_listen() -> Result<SocketAddr, String> {
+    if let Ok(value) = std::env::var("ACCORDION_MAIL_LISTEN") {
+        return value.trim().parse().map_err(|_| {
+            format!(
+                "ACCORDION_MAIL_LISTEN is \"{value}\", which isn't an address and port. Set it \
+                 to one, such as [::]:2525."
+            )
+        });
+    }
+    Ok(SocketAddr::new(
+        IpAddr::V6(std::net::Ipv6Addr::UNSPECIFIED),
+        25,
+    ))
 }
 
 /// Docker and Podman each leave a file at the root of the container.

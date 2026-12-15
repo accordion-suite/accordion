@@ -1,6 +1,7 @@
 //! Other computers on the internet, for the modules that need them (Mail,
 //! decision 44): looking up mail servers, changing the records of domains
-//! at the server's DNS host, and connecting to send.
+//! at the server's DNS host, connecting to send, and listening on port 25
+//! for mail from other servers.
 //!
 //! Modules reach nothing themselves. Going through here puts each kind of
 //! connection on the Network page (decision 11) and the health page.
@@ -16,11 +17,16 @@ use accordion_gateway::certificates::Settings;
 use accordion_gateway::dns::{DnsError, Provider};
 use accordion_gateway::endpoint::{EndpointInput, EndpointPublisher, EndpointStatus};
 use accordion_gateway::lookups::{self, Lookups};
+use accordion_gateway::port_mapping::{Forward, PortMapper, PortStatus, Protocol};
 use accordion_module::BoxFuture;
-use accordion_module::internet::{LookupError, MailServer, Published, RecordsError};
+use accordion_module::internet::{
+    Arrival, Connection, Encrypt, LookupError, MailServer, Published, Receiving, RecordsError,
+};
 use serde::Serialize;
-use tokio::net::TcpStream;
-use tokio::sync::watch;
+use tokio::io::AsyncWriteExt;
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::{mpsc, watch};
+use tokio_rustls::TlsAcceptor;
 
 use crate::connections::{LastView, millis};
 
@@ -36,7 +42,15 @@ pub struct Internet {
     record: Arc<watch::Sender<EndpointStatus>>,
     published: Arc<watch::Sender<Published>>,
     sending: Arc<Mutex<Sending>>,
+    /// Where connections to port 25 go, while a module listens.
+    arrivals: Arc<watch::Sender<Option<mpsc::Sender<Arrival>>>>,
+    receiving: Arc<watch::Sender<Receiving>>,
+    /// When mail last came, since the server started.
+    last_arrival: Arc<Mutex<Option<SystemTime>>>,
 }
+
+/// The port other mail servers deliver to.
+const MAIL_PORT: u16 = 25;
 
 struct Site {
     name: ServerName,
@@ -70,16 +84,24 @@ impl Default for Internet {
             record: Arc::default(),
             published: Arc::default(),
             sending: Arc::default(),
+            arrivals: Arc::new(watch::channel(None).0),
+            receiving: Arc::default(),
+            last_arrival: Arc::default(),
         }
     }
 }
 
 impl Internet {
-    /// Starts looking after the address record modules ask for, now that
-    /// the server has a name. It runs until `stopped` completes.
+    /// Starts looking after the address record modules ask for, and
+    /// listening for mail while a module wants it, now that the server has
+    /// a name. Encryption on port 25 uses `tls`, the server's own. It runs
+    /// until `stopped` completes. `listen` is where mail comes in: port 25,
+    /// unless a developer chose another with `ACCORDION_MAIL_LISTEN`.
     pub fn start<S: Future<Output = ()>>(
         &self,
         settings: &Settings,
+        tls: Arc<rustls::ServerConfig>,
+        listen: SocketAddr,
         stopped: S,
     ) -> Result<impl Future<Output = ()> + use<S>, String> {
         let dns = Provider::new(settings.provider, settings.token.clone())
@@ -123,8 +145,114 @@ impl Internet {
             tokio::select! {
                 () = publisher.run(stopped) => {}
                 () = follow => {}
+                () = internet.listen(listen, encrypt(tls)) => {}
             }
         })
+    }
+
+    /// Listens on `listen` while a module wants mail, with the router
+    /// forwarding port 25 to it.
+    async fn listen(&self, listen: SocketAddr, encrypt: Encrypt) {
+        let (forward, forwards) = watch::channel(None);
+        let mapper = PortMapper::new(Protocol::Tcp, forwards);
+        let mut router = mapper.status();
+        let mut wanted = self.arrivals.subscribe();
+        let receiving = async {
+            loop {
+                let Ok(arrivals) = wanted
+                    .wait_for(Option::is_some)
+                    .await
+                    .map(|arrivals| arrivals.clone())
+                else {
+                    return;
+                };
+                let Some(arrivals) = arrivals else { continue };
+                // Listening on [::] takes IPv4 too, but fails where IPv6 is
+                // turned off.
+                let bound = match TcpListener::bind(listen).await {
+                    Err(_) if listen.ip() == IpAddr::V6(std::net::Ipv6Addr::UNSPECIFIED) => {
+                        TcpListener::bind((std::net::Ipv4Addr::UNSPECIFIED, listen.port())).await
+                    }
+                    bound => bound,
+                };
+                let listener = match bound {
+                    Ok(listener) => listener,
+                    Err(err) => {
+                        let problem = format!(
+                            "Accordion couldn't listen for mail on port {}: {err}. Stop the \
+                             program using it, then restart Accordion.",
+                            listen.port()
+                        );
+                        tracing::warn!("{problem}");
+                        self.receiving.send_replace(Receiving {
+                            port: None,
+                            forwarded: None,
+                            problem: Some(problem),
+                        });
+                        let _ = wanted.wait_for(Option::is_none).await;
+                        self.receiving.send_replace(Receiving::default());
+                        continue;
+                    }
+                };
+                tracing::info!(%listen, "listening for mail");
+                // A developer's own port stays off the router.
+                if listen.port() == MAIL_PORT {
+                    forward.send_replace(Some(Forward {
+                        internal: listen.port(),
+                        external: MAIL_PORT,
+                    }));
+                }
+                let accepting = async {
+                    loop {
+                        let Ok((stream, from)) = listener.accept().await else {
+                            continue;
+                        };
+                        let from = SocketAddr::new(from.ip().to_canonical(), from.port());
+                        *self
+                            .last_arrival
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner) = Some(SystemTime::now());
+                        let arrival = Arrival {
+                            stream,
+                            from,
+                            encrypt: Some(encrypt.clone()),
+                        };
+                        if let Err(mpsc::error::TrySendError::Full(arrival)) =
+                            arrivals.try_send(arrival)
+                        {
+                            let mut stream = arrival.stream;
+                            tokio::spawn(async move {
+                                let _ = stream
+                                    .write_all(b"421 4.7.0 Too busy, try again later\r\n")
+                                    .await;
+                            });
+                        }
+                    }
+                };
+                let following = async {
+                    loop {
+                        let status = router.borrow_and_update().clone();
+                        self.receiving.send_replace(Receiving {
+                            port: Some(listen.port()),
+                            forwarded: forwarded(&status),
+                            problem: status.problem.clone(),
+                        });
+                        if router.changed().await.is_err() {
+                            std::future::pending::<()>().await;
+                        }
+                    }
+                };
+                tokio::select! {
+                    () = accepting => {}
+                    () = following => {}
+                    _ = wanted.wait_for(Option::is_none) => {}
+                }
+                tracing::info!("stopped listening for mail");
+                forward.send_replace(None);
+                self.receiving.send_replace(Receiving::default());
+            }
+        };
+        tokio::join!(mapper.run(std::future::pending()), receiving);
     }
 
     fn sending(&self) -> Sending {
@@ -138,6 +266,11 @@ impl Internet {
         Some(MailHealth {
             record_problem: self.record.borrow().problem.clone(),
             failing_since: self.sending().failing_since,
+            receiving: self
+                .arrivals
+                .borrow()
+                .is_some()
+                .then(|| self.receiving.borrow().clone()),
         })
     }
 
@@ -160,14 +293,59 @@ impl Internet {
                 ok,
                 problem: None,
             }),
+            receiving: self.arrivals.borrow().is_some().then(|| {
+                let receiving = self.receiving.borrow();
+                ReceivingNetwork {
+                    port: receiving.port,
+                    forwarded: receiving.forwarded,
+                    problem: receiving.problem.clone(),
+                    last_at: self
+                        .last_arrival
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .map(millis),
+                }
+            }),
         })
     }
+}
+
+/// Whether the router forwards port 25, once it's said.
+fn forwarded(status: &PortStatus) -> Option<bool> {
+    match &status.mapping {
+        Some(mapping) => Some(mapping.external_port == MAIL_PORT),
+        None if status.problem.is_some() || status.no_answer => Some(false),
+        None => None,
+    }
+}
+
+/// Encryption with the server's certificate, without HTTP's protocol
+/// names.
+fn encrypt(tls: Arc<rustls::ServerConfig>) -> Encrypt {
+    let mut config = (*tls).clone();
+    config.alpn_protocols.clear();
+    let acceptor = TlsAcceptor::from(Arc::new(config));
+    Arc::new(move |stream: TcpStream| {
+        let acceptor = acceptor.clone();
+        Box::pin(async move {
+            let secured = acceptor.accept(stream).await?;
+            let version = match secured.get_ref().1.protocol_version() {
+                Some(rustls::ProtocolVersion::TLSv1_3) => "TLSv1.3",
+                Some(rustls::ProtocolVersion::TLSv1_2) => "TLSv1.2",
+                _ => "TLS",
+            };
+            let secured: Box<dyn Connection> = Box::new(secured);
+            Ok((secured, version.to_owned()))
+        })
+    })
 }
 
 /// How mail gets out, as of now.
 pub struct MailHealth {
     pub record_problem: Option<String>,
     pub failing_since: Option<SystemTime>,
+    /// How listening for mail goes, while a module wants it.
+    pub receiving: Option<Receiving>,
 }
 
 /// How long other mail servers can't be reached before it's worth telling
@@ -185,6 +363,27 @@ pub struct MailNetwork {
     record_last: Option<LastView>,
     /// Since the server started.
     sending_last: Option<LastView>,
+    /// Mail from other servers, while there's a domain to take it for.
+    receiving: Option<ReceivingNetwork>,
+}
+
+/// Listening for mail, for the Network page.
+#[derive(Serialize)]
+pub struct ReceivingNetwork {
+    /// The port the server listens on, while it does.
+    port: Option<u16>,
+    /// Whether the router forwards port 25, once it's said.
+    forwarded: Option<bool>,
+    problem: Option<String>,
+    /// When another server last connected, since the server started.
+    last_at: Option<u64>,
+}
+
+fn servers(found: Vec<(u16, String)>) -> Result<Vec<MailServer>, LookupError> {
+    Ok(found
+        .into_iter()
+        .map(|(preference, host)| MailServer { preference, host })
+        .collect())
 }
 
 fn looked_up<T>(found: Result<T, lookups::LookupError>) -> Result<T, LookupError> {
@@ -251,15 +450,68 @@ impl accordion_module::Internet for Internet {
         Box::pin(async move { looked_up(lookups.texts_now(&name).await) })
     }
 
+    fn lookup_texts(&self, name: &str) -> BoxFuture<Result<Vec<String>, LookupError>> {
+        let (lookups, name) = (self.lookups.clone(), name.to_owned());
+        Box::pin(async move { looked_up(lookups.texts(&name).await) })
+    }
+
     fn mail_servers(&self, domain: &str) -> BoxFuture<Result<Vec<MailServer>, LookupError>> {
         let (lookups, domain) = (self.lookups.clone(), domain.to_owned());
+        Box::pin(async move { servers(looked_up(lookups.mail_servers(&domain).await)?) })
+    }
+
+    fn mail_servers_now(&self, domain: &str) -> BoxFuture<Result<Vec<MailServer>, LookupError>> {
+        let (lookups, domain) = (self.lookups.clone(), domain.to_owned());
+        Box::pin(async move { servers(looked_up(lookups.mail_servers_now(&domain).await)?) })
+    }
+
+    fn mail_records(&self, domain: &str) -> BoxFuture<Result<Vec<MailServer>, RecordsError>> {
+        let (site, domain) = (self.site.clone(), domain.to_owned());
         Box::pin(async move {
-            let found = looked_up(lookups.mail_servers(&domain).await)?;
-            Ok(found
-                .into_iter()
-                .map(|(preference, host)| MailServer { preference, host })
-                .collect())
+            let site = site.get().ok_or(RecordsError::NotManaged)?;
+            match site.dns.mx_records(&domain).await {
+                Ok(found) => servers(found).map_err(|_| RecordsError::NotManaged),
+                Err(DnsError::NoZone { .. } | DnsError::Forbidden { .. }) => {
+                    Err(RecordsError::NotManaged)
+                }
+                Err(err) => Err(RecordsError::Failed(err.to_string())),
+            }
         })
+    }
+
+    fn set_mail_records(
+        &self,
+        domain: &str,
+        servers: Vec<MailServer>,
+    ) -> BoxFuture<Result<(), RecordsError>> {
+        let (site, domain) = (self.site.clone(), domain.to_owned());
+        Box::pin(async move {
+            let site = site.get().ok_or(RecordsError::NotManaged)?;
+            let records: Vec<(u16, String)> = servers
+                .into_iter()
+                .map(|server| (server.preference, server.host))
+                .collect();
+            match site.dns.set_mx_records(&domain, &records).await {
+                Ok(()) => {
+                    tracing::info!(%domain, "changed a domain's MX records");
+                    Ok(())
+                }
+                Err(DnsError::NoZone { .. }) => Err(RecordsError::NotManaged),
+                Err(err) => Err(RecordsError::Failed(err.to_string())),
+            }
+        })
+    }
+
+    fn receive(&self, arrivals: Option<mpsc::Sender<Arrival>>) {
+        self.arrivals.send_if_modified(|current| {
+            let changed = current.is_some() != arrivals.is_some();
+            *current = arrivals;
+            changed
+        });
+    }
+
+    fn receiving(&self) -> watch::Receiver<Receiving> {
+        self.receiving.subscribe()
     }
 
     fn addresses(&self, host: &str) -> BoxFuture<Result<Vec<IpAddr>, LookupError>> {

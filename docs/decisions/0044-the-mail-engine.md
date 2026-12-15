@@ -207,7 +207,7 @@ Built on December 14, 2026, as the first of those parts:
 - **The mail server has a name of its own,** `mail.` and the server's name, which Accordion keeps pointed at the public address. That makes the address public, as it is for any mail server.
 - **Each domain has its own key,** kept in the database and its backups. Its name in DNS is random, so two servers can send for one domain.
 - **Everyone gets an address at every domain:** their username, until an admin changes it. Someone's earlier address goes on reaching them until somebody else gets it.
-- **People at the domain who aren't on this server get their mail where they always have,** until receiving is built.
+- **People at the domain who aren't on this server get their mail where they always have,** until the domain's mail comes here.
 - **Accordion speaks SMTP itself,** in about 500 lines. `mail-send` gives up on everyone a message is for when one address is refused, and has no limit on how long a server's answer can be.
 - **Encryption is used whenever the other server offers it,** without checking its certificate, as mail servers generally do. Refusing a bad one would mean sending in the clear instead. Domains that ask for more come with the relay part.
 - **A message can arrive twice, but not go missing.** If the connection breaks after a server took a message and before it said so, Accordion sends it again.
@@ -215,6 +215,24 @@ Built on December 14, 2026, as the first of those parts:
 - **Tests say what a server did, and a person says where it landed.** Nothing tells a sender that a message went to spam.
 
 Modules ask the server for lookups, records, and connections rather than making their own. That keeps the Network page's list complete, and lets tests stand in for the internet.
+
+### Receiving mail from other servers
+
+Built on December 15, 2026, as the second of those parts:
+
+- **The server listens on port 25 once there's a domain,** and asks the router to forward it, as it does for link sharing. The server holds each connection, and hands what's on it to a receiver in the sandbox, one for each connection, which speaks SMTP. The receiver's standard input is a local socket to the server, so `Thumbnails::run_connected` runs it with no change to the sandbox.
+- **Encryption stays with the server.** When the other server asks for STARTTLS, the receiver says so, and the server starts TLS with its own certificate, so the key never reaches the sandbox. Anything sent after STARTTLS and before encryption ends the connection, since someone in between could have added it.
+- **A message ends only at a dot after a CRLF.** A lone line feed can't end one message and start another (SMTP smuggling).
+- **The receiver checks SPF, DKIM, and DMARC** with `mail-auth`, and every lookup it makes goes to the server through the socket. Its own resolver has nowhere to ask. The server looks up the other server's name before the receiver starts.
+- **The checks decide where a message goes.** One that passes, or whose domain says nothing either way, goes to the Inbox. One that fails a domain's DMARC policy of `quarantine` or `reject`, or its SPF with no signature from the domain, goes to Spam, with a warning when it's opened. **Not spam** puts it in the Inbox. A policy of `none` only watches, so failing it changes nothing. One that says it's from one of this server's domains, and fails, is refused.
+- **The other server hears "taken" only after every copy is kept.** Each copy's ID comes from whose it is and the message's bytes, so a message sent again after a broken connection is kept once. When someone's storage is full, the other server is told to try again later, which it does for days.
+- **Mail for `postmaster@` and `abuse@`** at any of the server's domains goes to its owner, as other servers expect.
+- **Mail for addresses nobody here has** is refused once the domain's mail comes here. Until then it's refused as not this server's, since the server never passes mail on.
+- **A test address shows that mail gets in** before anything changes: an admin sends a message from elsewhere to `test-…@mail.` and the server's name, which needs only the address record the server already keeps. It works for an hour, and the page says when the message came, whether it passed the checks, and whether it was encrypted.
+- **Changing the MX records comes last, and waits for the test.** Where the server's DNS token can change the domain, **Receive mail here** does it and keeps the old records, which go back when the admin stops receiving or removes the domain. Elsewhere the page shows the record, and checks it with the domain's own name servers.
+- **At most 10 connections at once, and 3 from one address.** A connection lasts at most 30 minutes, the other server can be quiet for 10, and a message can be up to 50 MB.
+
+`ACCORDION_MAIL_LISTEN` listens elsewhere, such as `127.0.0.1:2525`, for trying Mail without root. The router isn't asked to forward that port.
 
 ### Mail apps
 
@@ -238,6 +256,6 @@ Your own domain comes before moving from Gmail, since a domain is what makes Acc
 ## Open questions
 
 - **Mail apps away from home** (step 6). Until the phone app exists, a phone's own mail app can't reach the server from outside. Opening IMAP to the internet would fix that, at some risk.
-- **Can mail come in on port 25** at the developer's home? Not tried yet.
+- **Can mail come in on port 25** at the developer's home? Not tried yet. The receiving page's test answers it.
 - **Deleting an account** deletes its mail. Giving someone's mail to another person, as their files can be, needs a design.
 - **Groups' mail,** such as `kids@`, and mail shared between people.

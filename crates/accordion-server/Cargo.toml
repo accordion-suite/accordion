@@ -38,6 +38,8 @@ serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 thiserror = "2.0.21"
 tokio = { version = "1.53.3", features = ["fs", "io-util", "rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
+# Encryption for mail from other servers, with the server's certificate.
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring"] }
 tower = { version = "0.5.3", features = ["util"] }
 tracing = "0.1.44"
 uuid = { version = "1.28.0", features = ["serde"] }
@@ -50,8 +52,5 @@ accordion-sync = { git = "https://github.com/accordion-suite/accordion-core", ve
 rcgen = { version = "0.14.10", default-features = false, features = ["crypto", "pem", "ring"] }
 ring = "0.17.14"
 tempfile = "3.27.0"
-# A browser's TLS session through the app's proxy (decision 25). The same
-# version and features as accordion-sync's.
-tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring"] }
 # Makes Takeout archives for the import tests (decision 34).
 zip = { version = "9.2.1", default-features = false }
