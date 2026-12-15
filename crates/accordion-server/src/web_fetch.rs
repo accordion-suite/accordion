@@ -19,6 +19,7 @@ use accordion_module::internet::{FetchError, Fetched, Published, is_public};
 use http_body_util::{BodyExt, Empty, Limited};
 use hyper::body::Bytes;
 use hyper::header::{ACCEPT, CONTENT_TYPE, LOCATION, USER_AGENT};
+use hyper::http::uri::Scheme;
 use hyper::{Request, Uri};
 use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
 use hyper_util::client::legacy::Client;
@@ -35,6 +36,15 @@ const MAX_REDIRECTS: usize = 5;
 /// What the resolver says about a name that leads nowhere public, so the
 /// error can be told apart from one that may work later.
 const NOT_PUBLIC: &str = "not a public address";
+
+/// What's fetched, which decides what it may do.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum How {
+    /// As a browser would, following redirects.
+    Picture,
+    /// Over HTTPS, where it is.
+    Exactly,
+}
 
 #[derive(Clone)]
 pub(crate) struct WebFetcher {
@@ -65,7 +75,21 @@ impl WebFetcher {
     }
 
     pub(crate) async fn fetch(&self, address: &str, max: usize) -> Result<Fetched, FetchError> {
-        tokio::time::timeout(TIMEOUT, self.follow(address, max))
+        self.fetch_as(address, max, How::Picture).await
+    }
+
+    /// Fetches a policy, such as a domain's MTA-STS one: only over HTTPS,
+    /// and never from where a redirect leads (RFC 8461).
+    pub(crate) async fn fetch_exactly(
+        &self,
+        address: &str,
+        max: usize,
+    ) -> Result<Fetched, FetchError> {
+        self.fetch_as(address, max, How::Exactly).await
+    }
+
+    async fn fetch_as(&self, address: &str, max: usize, how: How) -> Result<Fetched, FetchError> {
+        tokio::time::timeout(TIMEOUT, self.follow(address, max, how))
             .await
             .unwrap_or_else(|_| {
                 Err(FetchError::Failed(format!(
@@ -75,12 +99,19 @@ impl WebFetcher {
             })
     }
 
-    async fn follow(&self, address: &str, max: usize) -> Result<Fetched, FetchError> {
+    async fn follow(&self, address: &str, max: usize, how: How) -> Result<Fetched, FetchError> {
         let mut uri = allowed(address.parse().map_err(|_| FetchError::NotPublic)?)?;
+        if how == How::Exactly && uri.scheme() != Some(&Scheme::HTTPS) {
+            return Err(FetchError::NotPublic);
+        }
+        let accept = match how {
+            How::Picture => "image/avif,image/webp,image/png,image/*;q=0.8",
+            How::Exactly => "text/plain",
+        };
         for _ in 0..=MAX_REDIRECTS {
             let request = Request::get(uri.clone())
                 .header(USER_AGENT, "Accordion")
-                .header(ACCEPT, "image/avif,image/webp,image/png,image/*;q=0.8")
+                .header(ACCEPT, accept)
                 .body(Empty::new())
                 .map_err(|_| FetchError::NotPublic)?;
             let response = self.client.request(request).await.map_err(|err| {
@@ -91,7 +122,7 @@ impl WebFetcher {
                 }
             })?;
             let status = response.status();
-            if status.is_redirection() {
+            if status.is_redirection() && how == How::Picture {
                 uri = response
                     .headers()
                     .get(LOCATION)

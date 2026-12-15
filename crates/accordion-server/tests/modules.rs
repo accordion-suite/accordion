@@ -232,7 +232,7 @@ async fn turns_notes_off_and_on_without_a_restart() {
     let cookie = server.sign_in().await;
     assert_eq!(
         server.session_modules(&cookie).await,
-        json!(["drive", "notes", "docs"])
+        json!(["drive", "notes", "docs", "mail"])
     );
     assert_eq!(
         server.get(&cookie, "/api/notes/notes").await.status(),
@@ -250,13 +250,13 @@ async fn turns_notes_off_and_on_without_a_restart() {
 
     assert_eq!(page["modules"][2]["id"], "docs");
 
-    // Mail is off until an admin turns it on.
+    // Mail starts on, and goes off and on again like the others.
     assert_eq!(page["modules"][3]["id"], "mail");
-    assert_eq!(page["modules"][3]["on"], false);
+    assert_eq!(page["modules"][3]["on"], true);
     let mail = "/api/mail/mailboxes";
     let status = server.get(&cookie, mail).await.status();
-    assert_eq!(status, StatusCode::NOT_FOUND);
-    for (on, status) in [(true, StatusCode::OK), (false, StatusCode::NOT_FOUND)] {
+    assert_eq!(status, StatusCode::OK);
+    for (on, status) in [(false, StatusCode::NOT_FOUND), (true, StatusCode::OK)] {
         let response = server.switch(&cookie, "mail", json!({ "on": on })).await;
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(server.get(&cookie, mail).await.status(), status);
@@ -283,11 +283,14 @@ async fn turns_notes_off_and_on_without_a_restart() {
     );
     assert_eq!(
         server.session_modules(&cookie).await,
-        json!(["drive", "docs"])
+        json!(["drive", "docs", "mail"])
     );
     let response = server.switch(&cookie, "docs", json!({ "on": false })).await;
     assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(server.session_modules(&cookie).await, json!(["drive"]));
+    assert_eq!(
+        server.session_modules(&cookie).await,
+        json!(["drive", "mail"])
+    );
     // Drive keeps working.
     assert_eq!(
         server.get(&cookie, "/api/drive/top").await.status(),
@@ -320,7 +323,7 @@ async fn turns_notes_off_and_on_without_a_restart() {
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(
         server.session_modules(&cookie).await,
-        json!(["drive", "notes"])
+        json!(["drive", "notes", "mail"])
     );
     assert_eq!(
         server.get(&cookie, "/api/notes/notes").await.status(),

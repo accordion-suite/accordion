@@ -20,8 +20,8 @@ use accordion_gateway::lookups::{self, Lookups};
 use accordion_gateway::port_mapping::{Forward, PortMapper, PortStatus, Protocol};
 use accordion_module::BoxFuture;
 use accordion_module::internet::{
-    Arrival, Connection, Encrypt, FetchError, Fetched, LookupError, MailServer, Published,
-    Receiving, RecordsError,
+    Arrival, Connection, Dane, Encrypt, FetchError, Fetched, LookupError, MailServer, Published,
+    Receiving, RecordsError, Tlsa,
 };
 use serde::Serialize;
 use tokio::io::AsyncWriteExt;
@@ -51,8 +51,10 @@ pub struct Internet {
     last_arrival: Arc<Mutex<Option<SystemTime>>>,
     /// Made when a module first fetches something.
     fetcher: Arc<OnceLock<Result<WebFetcher, String>>>,
-    /// When something was last fetched, and whether it came.
+    /// When a picture was last fetched, and whether it came.
     last_fetch: Arc<Mutex<Option<(SystemTime, bool)>>>,
+    /// The same for a domain's policy, such as its MTA-STS one.
+    last_policy: Arc<Mutex<Option<(SystemTime, bool)>>>,
 }
 
 /// The port other mail servers deliver to.
@@ -95,6 +97,7 @@ impl Default for Internet {
             last_arrival: Arc::default(),
             fetcher: Arc::default(),
             last_fetch: Arc::default(),
+            last_policy: Arc::default(),
         }
     }
 }
@@ -314,17 +317,20 @@ impl Internet {
                         .map(millis),
                 }
             }),
-            fetch_last: self
-                .last_fetch
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .map(|(at, ok)| LastView {
-                    at: millis(at),
-                    ok,
-                    problem: None,
-                }),
+            fetch_last: last_view(&self.last_fetch),
+            policy_last: last_view(&self.last_policy),
         })
     }
+}
+
+fn last_view(last: &Mutex<Option<(SystemTime, bool)>>) -> Option<LastView> {
+    last.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .map(|(at, ok)| LastView {
+            at: millis(at),
+            ok,
+            problem: None,
+        })
 }
 
 /// Whether the router forwards port 25, once it's said.
@@ -385,6 +391,9 @@ pub struct MailNetwork {
     /// Pictures fetched for someone reading a message, since the server
     /// started.
     fetch_last: Option<LastView>,
+    /// Policies fetched from domains mail goes to, such as their MTA-STS
+    /// ones, since the server started.
+    policy_last: Option<LastView>,
 }
 
 /// Listening for mail, for the Network page.
@@ -562,17 +571,58 @@ impl accordion_module::Internet for Internet {
         })
     }
 
+    fn dane(&self, domain: &str, host: &str) -> BoxFuture<Result<Dane, LookupError>> {
+        let lookups = self.lookups.clone();
+        let (domain, host) = (domain.to_owned(), host.to_owned());
+        Box::pin(async move {
+            Ok(match looked_up(lookups.dane(&domain, &host).await)? {
+                lookups::Dane::None => Dane::None,
+                lookups::Dane::Records(records) => Dane::Records(
+                    records
+                        .into_iter()
+                        .map(|tlsa| Tlsa {
+                            usage: tlsa.usage,
+                            selector: tlsa.selector,
+                            matching: tlsa.matching,
+                            data: tlsa.data,
+                        })
+                        .collect(),
+                ),
+            })
+        })
+    }
+
     fn fetch(&self, address: &str, max: usize) -> BoxFuture<Result<Fetched, FetchError>> {
+        self.fetch_as(address, max, false)
+    }
+
+    fn fetch_exactly(&self, address: &str, max: usize) -> BoxFuture<Result<Fetched, FetchError>> {
+        self.fetch_as(address, max, true)
+    }
+}
+
+impl Internet {
+    fn fetch_as(
+        &self,
+        address: &str,
+        max: usize,
+        exactly: bool,
+    ) -> BoxFuture<Result<Fetched, FetchError>> {
         let fetcher = self
             .fetcher
             .get_or_init(|| WebFetcher::new(self.lookups.clone(), self.published.subscribe()))
             .clone();
-        let (address, last) = (address.to_owned(), self.last_fetch.clone());
+        let last = match exactly {
+            true => self.last_policy.clone(),
+            false => self.last_fetch.clone(),
+        };
+        let address = address.to_owned();
         Box::pin(async move {
-            let fetched = fetcher
-                .map_err(FetchError::Failed)?
-                .fetch(&address, max)
-                .await;
+            let fetcher = fetcher.map_err(FetchError::Failed)?;
+            let fetched = match exactly {
+                true => fetcher.fetch_exactly(&address, max).await,
+                false => fetcher.fetch(&address, max).await,
+            };
             // An address that isn't public was never tried.
             if fetched != Err(FetchError::NotPublic) {
                 *last.lock().unwrap_or_else(PoisonError::into_inner) =
