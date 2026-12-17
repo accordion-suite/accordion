@@ -228,6 +228,7 @@ fn names(product: &str) -> (Option<&'static str>, Option<&'static str>) {
     match product {
         "keep" => (Some("Google Keep"), Some("Notes")),
         "drive" => (Some("Google Drive"), Some("Drive")),
+        "mail" => (Some("Gmail"), Some("Mail")),
         _ => (None, None),
     }
 }
@@ -332,6 +333,9 @@ struct ImportView {
     /// How many items it takes, once it has counted them.
     items: Option<u64>,
     done: u64,
+    /// How far through the next item it is, from 0 to 1, for one that
+    /// takes a while, such as Gmail's mail.
+    part: Option<f64>,
     started_at: String,
     finished_at: Option<String>,
     error: Option<String>,
@@ -370,6 +374,7 @@ async fn view(state: &AppState, me: UserId, import: Import) -> Result<ImportView
         state: import.state.as_str(),
         items: import.items,
         done: import.done,
+        part: import.part,
         started_at: import.started_at,
         finished_at: import.finished_at,
         error: import.error,

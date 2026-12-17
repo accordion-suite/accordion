@@ -264,6 +264,17 @@ Built on December 15, 2026, as the last of those parts. The developer said the s
 - **Reports are read in the sandbox** (`mail-report`): zip, gzip, or plain XML, up to 32 MB unpacked, with element names read without their namespace for DMARC's next version. Only reports that pass the sender checks are kept, so nobody can fill the page by pretending to be Google, and one sent again counts once. They go to nobody's Inbox.
 - **The last 30 days of reports are summed up** on the domain's **Reports** page, by the address mail came from: how many messages, how many passed, who saw them, and which address is this server. Mail that failed and came from elsewhere comes first, since it's someone pretending to be the domain, or a service that sends for it and isn't in its records yet. Accordion sends no reports of its own, which would tell others who wrote to people here.
 
+### Moving from Gmail
+
+The developer chose on December 17, 2026: Takeout's mail first, then fetching from an account; fetching over IMAP with an app password; fetching that goes on until it's turned off; and categories of Accordion's own.
+
+- **Takeout's mail** comes through the **Import from Google** page, as Keep's notes and Drive's files do ([decision 34](0034-importing-from-google-takeout.md)). Gmail exports one `.mbox` file with every message, which can be tens of gigabytes, so core lets a product leave a file in the archive (`Product::streams`) and run its own command on it in the sandbox (`Importing::stream`), talking to the server through its standard input. Mail's command, `mail-mbox`, splits the file into messages and reads each, with Gmail's labels (`X-Gmail-Labels`) and conversation (`X-GM-THRID`). The server keeps them a batch at a time (`Storage::store_many_for`), which flushes up to 500 messages or 32 MB to disk at once: 20,000 messages took 7 seconds on the developer's PC, against 41 ms each one at a time. An item that takes a while shows how far through it the import is, and stops where it is when the server stops or the person cancels.
+- **Gmail's labels become Mail's.** Inbox, Sent, Spam, and Trash are Mail's own, and mail out of Inbox is in Archive, except what the person sent, which stays only in Sent, as Mail keeps it. Starred and unread stay as they were. The person's labels come over nested as they were, and one with the name of a mailbox everyone has gets "(Gmail)" after it. Drafts come over as a label, **Drafts from Gmail**, since they're whole messages rather than drafts Mail can go on writing, and chats as **Chats**. Gmail's Important marker has nothing like it in Mail, and is left out.
+- **Conversations follow Gmail's,** through a thread ID worked out from Gmail's, so a message brought later joins the ones brought before, even with no `References` header. Mail's own threading still joins messages that reply to each other.
+- **Each message comes over once.** Mail remembers Gmail's ID for each message it brings (`mail_imported`), so a newer export, an import stopped partway, or fetching from the account later brings only what isn't here, and a message deleted here doesn't come back.
+- **Categories are Accordion's own.** Each message keeps Gmail's category (Promotions, Social, Updates, or Forums; Primary is none). Mail shows them as Gmail does, and sorts new mail into them, in the next part.
+- **Fetching from an account** uses IMAP with an app password, which Gmail gives accounts with 2-Step Verification, and which Yahoo, iCloud, Fastmail, and most others also offer. Outlook.com allows only Google-like sign-in (OAuth), which would make every server owner register an app with the provider, and Gmail's full mail access needs Google's yearly security review too. Fetching goes on, every few minutes, until the person turns it off, so mail sent to the old address keeps coming during the move, with its labels. The app password stays on the server, encrypted, until then.
+
 ### Mail apps
 
 The server speaks IMAP and takes mail to send, on ports 993 and 465, with its own certificate and app passwords ([decision 3](0003-sessions-and-tokens.md)). They answer on the home network and through the tunnel.
@@ -279,7 +290,7 @@ Your own domain comes before moving from Gmail, since a domain is what makes Acc
 1. **The store:** contents, mailboxes, labels, threads, the Maildir, and the sandboxed reader.
 2. **The web client:** the list, threads, search, writing, attachments, and mail between people on the same server.
 3. **Your own domain:** DNS setup and checks, receiving, sending, and spam.
-4. **Moving from Gmail:** Takeout's mail, with labels and threads, and fetching from an existing account. An import keeps many messages in one go: one at a time takes about 41 ms each on the developer's PC, since each is flushed to disk, which is over an hour for 100,000.
+4. **Moving from Gmail:** Takeout's mail, with labels and threads, categories in Mail, and fetching from an existing account. An import keeps many messages in one go: one at a time takes about 41 ms each on the developer's PC, since each is flushed to disk, which is over an hour for 100,000.
 5. **The rest of the web client:** rules, snooze, scheduled send, undo send, aliases, and catch-all.
 6. **Mail apps:** IMAP and sending, app passwords, and setup files for Apple devices and Thunderbird.
 

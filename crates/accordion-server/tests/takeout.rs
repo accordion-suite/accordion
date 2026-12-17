@@ -173,8 +173,8 @@ async fn start() -> Server {
     }
 }
 
-/// An export with a Keep note, a Drive file, and a Gmail folder no app
-/// converts yet.
+/// An export with a Keep note, a Drive file, Gmail's mail, and a folder no
+/// app converts.
 fn export() -> Vec<u8> {
     let note = json!({
         "title": "Groceries",
@@ -190,14 +190,18 @@ fn export() -> Vec<u8> {
         "created": "2023-05-01T08:00:00.000Z",
         "content_last_modified": "2023-05-06T09:30:00.000Z",
     });
-    let files: [(&str, Vec<u8>); 4] = [
+    let mbox = "From 1001@xxx Mon Jan 05 09:00:00 +0000 2026\r\n\
+                X-GM-THRID: 5001\r\nX-Gmail-Labels: Inbox,Starred\r\n\
+                From: Kim <kim@example.com>\r\nSubject: Welcome\r\n\r\nHello.\r\n\r\n";
+    let files: [(&str, Vec<u8>); 5] = [
         ("Takeout/Keep/Groceries.json", note.to_string().into_bytes()),
         ("Takeout/Drive/Report.pdf", b"%PDF report".to_vec()),
         (
             "Takeout/Drive/Report.pdf-info.json",
             info.to_string().into_bytes(),
         ),
-        ("Takeout/Mail/All mail.mbox", b"From someone\n".to_vec()),
+        ("Takeout/Mail/All mail.mbox", mbox.as_bytes().to_vec()),
+        ("Takeout/Fit/steps.csv", b"day,steps\n".to_vec()),
     ];
     let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
@@ -310,10 +314,18 @@ async fn imports_an_export_from_the_page() {
     assert_eq!(found("Keep")["product"], "keep");
     assert_eq!(found("Keep")["app"], "Notes");
     assert_eq!(found("Drive")["product"], "drive");
-    assert_eq!(found("Mail")["product"], Value::Null);
+    assert_eq!(found("Mail")["product"], "mail");
+    assert_eq!(found("Mail")["google"], "Gmail");
+    assert_eq!(found("Mail")["app"], "Mail");
+    assert_eq!(found("Fit")["product"], Value::Null);
     assert_eq!(plan["room"], Value::Null);
 
-    let take = json!([{ "product": "keep" }, { "product": "drive" }, { "other": "Mail" }]);
+    let take = json!([
+        { "product": "keep" },
+        { "product": "drive" },
+        { "product": "mail" },
+        { "other": "Fit" },
+    ]);
     let (status, started) = server
         .call(
             &cookie,
@@ -347,7 +359,8 @@ async fn imports_an_export_from_the_page() {
             .starts_with("Takeout import ")
     );
 
-    // The note is in Notes, the file in Drive, and Gmail in Unconverted.
+    // The note is in Notes, the file in Drive, the mail in Mail, and the
+    // rest in Unconverted.
     let (_, notes) = server.call(&cookie, "GET", "/api/notes/notes", None).await;
     assert_eq!(notes["notes"][0]["title"], "Groceries");
     assert_eq!(notes["notes"][0]["pinned"], true);
@@ -359,10 +372,14 @@ async fn imports_an_export_from_the_page() {
     };
     assert!(find(&["From Google Drive", "Report.pdf"]).await.is_some());
     assert!(
-        find(&["Google Takeout", "Unconverted", "Mail", "All mail.mbox"])
+        find(&["Google Takeout", "Unconverted", "Fit", "steps.csv"])
             .await
             .is_some()
     );
+    let (_, mail) = server
+        .call(&cookie, "GET", "/api/mail/conversations?in=inbox", None)
+        .await;
+    assert_eq!(mail["conversations"][0]["subject"], "Welcome", "{mail}");
 
     // An import that's over can't be canceled.
     let id = import["id"].as_str().unwrap();
