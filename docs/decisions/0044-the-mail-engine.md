@@ -295,6 +295,16 @@ Built December 17, 2026:
 - **An account's Inbox** is a mailbox like a label, which the sidebar shows under the person's own Inbox, with its own count. Archive takes mail out of it, **Move to Inbox** takes mail back to the Inbox it came from, and it can't be renamed or deleted while the account is there. Removing the account keeps its mail, and the Inbox becomes a label with the address as its name.
 - **Mail written from an account's address** goes through its SMTP server with the same password, to everyone at once, so the account's Sent folder has one copy. Gmail keeps that copy itself; for other services Accordion adds it to the Sent folder over IMAP. Its Message-ID is noted, so the copy isn't brought back here. An answer to mail that came through an account goes from that address unless the person chooses another.
 
+### Sending later and signatures
+
+The first part of step 5, built December 17, 2026, at the developer's go-ahead:
+
+- **A message that waits stays a draft** with the time it goes, so a crash, a restart, or a closed browser loses nothing. When it's due, the server makes it from what the draft says then and sends it as **Send** does, so its date is when it went.
+- **Undo send.** After **Send**, a message waits 10 seconds by default (5, 10, 20, or 30, or off, in **Settings** > **Writing**), out of every list, while a notice offers **Undo**. Undoing makes it a draft again and opens it. The wait is on the server, so it goes even if the page closes.
+- **Schedule send** offers tomorrow morning (8:00 AM), tomorrow afternoon (1:00 PM), Monday morning, or a date and time of the person's own, in the next year. Waiting messages show in **Scheduled**, which the sidebar has while there are any, soonest first. **Cancel send** makes one a draft again. One can't be changed or sent sooner without canceling it first, and Trash or Spam stops it for good, even if it comes back.
+- **When a waiting message can't go,** such as when the message it quotes was deleted, it's a draft again with why, and a message in the person's Inbox says so. A problem on the server's side is tried twice more, 5 and 10 minutes later, first.
+- **Signatures** are plain text, one for the person's own address and one for each account elsewhere. The compose window shows the one for the From address under the text, where **×** leaves it out of that message. The server adds it when the message goes, between the text and what it quotes, as Gmail does. New messages are signed, and answers too unless the person turns that off.
+
 ### Mail apps
 
 The server speaks IMAP and takes mail to send, on ports 993 and 465, with its own certificate and app passwords ([decision 3](0003-sessions-and-tokens.md)). They answer on the home network and through the tunnel.
