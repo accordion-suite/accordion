@@ -87,7 +87,7 @@ Accordion trusts the server owner and no one else: not the network, not your int
 
 ## Moving from Google
 
-Accordion imports a Google Takeout archive under **Settings** > **Import from Google** and maps each product to its module. Keep's notes go to Notes, with their colors, labels, checklists, pictures, and voice recordings, and Drive's files go to Accordion Drive, with their dates, stars, and older versions. Gmail, Contacts, Calendar, and Photos will go to their own modules once those are built. Until then, and for anything else Accordion can't convert, the files go into an **Unconverted** folder, and a report says what happened to each one, so nothing is lost silently. Running the import again skips what it already brought. [Decision 34](docs/decisions/0034-importing-from-google-takeout.md) explains how it works.
+Accordion imports a Google Takeout archive under **Settings** > **Import from Google** and maps each product to its module. Keep's notes go to Notes, with their colors, labels, checklists, pictures, and voice recordings, and Drive's files go to Accordion Drive, with their dates, stars, and older versions, and Gmail's mail goes to Mail, with its labels, conversations, and categories. Contacts, Calendar, and Photos will go to their own modules once those are built. Until then, and for anything else Accordion can't convert, the files go into an **Unconverted** folder, and a report says what happened to each one, so nothing is lost silently. Running the import again skips what it already brought. [Decision 34](docs/decisions/0034-importing-from-google-takeout.md) explains how it works.
 
 ## Roadmap
 
