@@ -305,6 +305,16 @@ The first part of step 5, built December 17, 2026, at the developer's go-ahead:
 - **When a waiting message can't go,** such as when the message it quotes was deleted, it's a draft again with why, and a message in the person's Inbox says so. A problem on the server's side is tried twice more, 5 and 10 minutes later, first.
 - **Signatures** are plain text, one for the person's own address and one for each account elsewhere. The compose window shows the one for the From address under the text, where **×** leaves it out of that message. The server adds it when the message goes, between the text and what it quotes, as Gmail does. New messages are signed, and answers too unless the person turns that off.
 
+### Snooze
+
+The second part of step 5, built December 18, 2026, at the developer's go-ahead, as Gmail's Snooze works:
+
+- **Snooze** offers later today (6:00 PM, until 5:00 PM), tomorrow (8:00 AM), this weekend (Saturday at 8:00 AM, from Monday to Thursday), next week (Monday at 8:00 AM, unless that's tomorrow), or a date and time of the person's own, in the next year. It's on the toolbar, a row's buttons, menus, and the **B** key.
+- **A snoozed conversation is in Snoozed,** a mailbox everyone has, out of its Inbox or Archive. Mail apps see it as a folder, as Fastmail's snooze does, rather than an Inbox message that a web page hides. Labels stay, so it still shows in its labels, in Sent, and in search, with the time it comes back in place of its date.
+- **When it's due,** it goes back to the Inbox each message came to (an account's own, for mail fetched from one), with the newest at the top, unread, and in the bell.
+- **A new message in it brings it back at once.** So does moving it to the Inbox (**Unsnooze**), archiving it, or putting it in Trash or Spam, from where it comes back to the Inbox rather than to a snooze that may be over. Snoozing a snoozed conversation changes its time.
+- **Existing accounts get the Snoozed mailbox when Mail updates.** SQLite can't change a table's CHECK, and making the mailbox table again would delete every message's place with it, so the update loosens the CHECK as SQLite's documentation describes. A label already called Snoozed keeps its name.
+
 ### Mail apps
 
 The server speaks IMAP and takes mail to send, on ports 993 and 465, with its own certificate and app passwords ([decision 3](0003-sessions-and-tokens.md)). They answer on the home network and through the tunnel.
