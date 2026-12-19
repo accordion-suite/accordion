@@ -315,6 +315,16 @@ The second part of step 5, built December 18, 2026, at the developer's go-ahead,
 - **A new message in it brings it back at once.** So does moving it to the Inbox (**Unsnooze**), archiving it, or putting it in Trash or Spam, from where it comes back to the Inbox rather than to a snooze that may be over. Snoozing a snoozed conversation changes its time.
 - **Existing accounts get the Snoozed mailbox when Mail updates.** SQLite can't change a table's CHECK, and making the mailbox table again would delete every message's place with it, so the update loosens the CHECK as SQLite's documentation describes. A label already called Snoozed keeps its name.
 
+### Aliases, groups' addresses, and catch-alls
+
+The third part of step 5, built December 19, 2026, with the developer's three choices (each as recommended):
+
+- **People add their own aliases** in **Settings** > **Addresses**, up to 20 each, at any domain that's on, as Fastmail lets them. Admins add or remove anyone's from the domain's **Aliases** page. An alias reaches its person, they can send from it, and an answer to mail that came to it goes from it. It shares their signature.
+- **A group can have an address,** such as `family@`, using the groups admins already make (decision 35). Everyone in the group gets the message, as they are when it arrives, but an account that's turned off, and the sender when it's from someone here, who has it in Sent. Members answer from their own address. A group's address goes when its group does.
+- **A domain's catch-all is off until an admin chooses someone,** since it draws spam. Mail to an address nobody has at the domain then reaches that person, once the domain's mail comes here, and they can answer from the address it came to. It never takes an address someone or a group has.
+- **Anything after a + reaches whoever has what's before it,** so `sam+shop@` is Sam's, as at Gmail and Fastmail. Names people get can't have a +, so it's never someone else's.
+- **An alias is never anyone's address,** even one they had before, and a new person whose username is an alias gets a number after it. Mail never changes hands without someone choosing it.
+
 ### Mail apps
 
 The server speaks IMAP and takes mail to send, on ports 993 and 465, with its own certificate and app passwords ([decision 3](0003-sessions-and-tokens.md)). They answer on the home network and through the tunnel.
