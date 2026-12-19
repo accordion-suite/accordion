@@ -325,6 +325,18 @@ The third part of step 5, built December 19, 2026, with the developer's three ch
 - **Anything after a + reaches whoever has what's before it,** so `sam+shop@` is Sam's, as at Gmail and Fastmail. Names people get can't have a +, so it's never someone else's.
 - **An alias is never anyone's address,** even one they had before, and a new person whose username is an alias gets a number after it. Mail never changes hands without someone choosing it.
 
+### Rules and how Mail looks
+
+The last part of step 5, built December 19, 2026, with the developer's three choices (each as recommended):
+
+- **Rules run in an order each person sets, as in Outlook,** and a rule can stop the ones after it. Gmail's filters all apply at once, in no order, so two can work against each other.
+- **A rule says which messages it's for in the words search takes:** who it's from or to (several, separated by commas, any of which will do), its subject, words it has, words it doesn't, and whether it has an attachment. It asks them of the same columns as the search index, so a rule finds what a search with those words would, whole words only. New mail is asked through an index of that one message, made as the real one is, since the real one catches up a moment later.
+- **What a rule does:** never send it to Spam (mail that failed the sender checks stays there), add a label, move it to a tab, archive it, mark it read, star it, move it to Trash, or forward it.
+- **Rules run on the server as mail arrives,** from other servers, from people here, from accounts elsewhere, and what someone sends themselves, once the sandbox has read who it's from. Mail Takeout brings is left alone. The bell rings after the rules, so a message a rule archived or marked read doesn't ring it, and rules never make one ring that wouldn't have.
+- **Run now** puts one rule to the mail already there, apart from Trash, Spam, drafts, and what's only in Sent. It never forwards, and it can be undone like a change in a list.
+- **A rule can forward anywhere, once the address confirms,** as Gmail asks: an address on another server gets a nine-digit code, from the person's own address, which someone enters in **Settings** > **Rules** within a week, with five tries. Someone on this server needs no code. A forward is the message as it came, sent from the person's own address, so the other server sees where it came from and its sender's signature still holds. Mail in Spam, or that failed the checks, is never forwarded, which keeps spam from harming the server's name with other providers, and each message goes to each address once, so one that comes back stops there.
+- **How Mail looks is kept on each person's account,** so every browser follows: conversations or single messages, the reading pane off, on the right, or below the list, and whether writing opens in a window or full size. Phones and narrow windows open messages in place of the list. A search, or a list narrowed by a filter, shows conversations either way. Beside a pane on the right, rows take two lines and leave out the buttons over their end, which would cover the subject.
+
 ### Mail apps
 
 The server speaks IMAP and takes mail to send, on ports 993 and 465, with its own certificate and app passwords ([decision 3](0003-sessions-and-tokens.md)). They answer on the home network and through the tunnel.
