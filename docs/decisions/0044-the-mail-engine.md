@@ -339,7 +339,39 @@ The last part of step 5, built December 19, 2026, with the developer's three cho
 
 ### Mail apps
 
-The server speaks IMAP and takes mail to send, on ports 993 and 465, with its own certificate and app passwords ([decision 3](0003-sessions-and-tokens.md)). They answer on the home network and through the tunnel.
+The server speaks IMAP and takes mail to send, on ports 993 and 465, with its own certificate and mail app passwords ([decision 3](0003-sessions-and-tokens.md)), so Thunderbird, Apple Mail, and phones' own mail apps read and send Accordion mail. A design page set out four choices (https://claude.ai/artifact/9dLNT9a229NULbwZe66BX4). On December 25, 2026, the developer took three as recommended and left the fourth open:
+
+- **Labels become folders, and deleting follows Gmail.** Inbox, Drafts, Sent, Archive, Spam, and Trash are folders marked as special (SPECIAL-USE), so each app uses its own names and icons. A label is a folder, nested at its slashes, and a message with two labels shows in both. Snoozed and each other account's Inbox are folders too. Inbox tabs aren't: everything is in the Inbox, as Gmail's IMAP does, and scheduled messages aren't shown, as they're out of Drafts on the web. Moving takes a message out of one folder and into another; into Trash or Spam does what Mail's Trash and **Report spam** do. Copying adds a label. Deleting in Trash or Spam deletes for good; deleting elsewhere takes the message out of that folder only, and one left in no folder goes to Archive. Read, starred, and answered follow both ways at once. **There's no All Mail folder,** since it makes apps download every message twice. It can come later as a setting.
+- **Mail sent from an app goes at once, and Sent keeps one copy.** It goes through Mail's outgoing queue, as the web's does, so rules, the relay, other accounts' providers, and who it hasn't reached all work the same, with no undo delay, since an app can't show **Undo**. Its From must be the person's: their address, an alias, a catch-all address they get, or another account's address, which goes through that provider. Mail keeps the sent copy itself, so a copy the app saves to Sent whose Message-ID matches one Mail sent in the last day is dropped, as Gmail does. Drafts move both ways: an app's draft shows in the web's Drafts, and opening it there makes a web draft that replaces it.
+- **Each connection runs in a sandboxed process,** as incoming mail does: `mail-imap` speaks IMAP in the sandbox with `imap-codec`, and asks the server over a socket for everything. The server checks the app password, decides what the person may see, and makes every change. Phones keep a connection open to hear new mail (IDLE), so a home may hold dozens; their memory gets measured on a Raspberry Pi, and if it's too much, connections share a process per person.
+- **Away from home is left open** (see **Open questions**). Mail apps are built for the home network first. Opening ports 993 and 465 under a hidden name is a workaround until a phone tunnel exists, and the spec opens no ports by default, so it waits. When the phone app is started, its tunnel comes first, as the desktop app's did, and carries mail apps, the browser, and every app away from home.
+
+The server speaks IMAP4rev1 with IDLE, CONDSTORE and QRESYNC, SPECIAL-USE, CHILDREN, LITERAL+, SASL-IR, ENABLE, NAMESPACE, UNSELECT, and ID. MOVE and UIDPLUS come with changing (part 2). IMAP4rev2 and ESEARCH wait, since `imap-codec` doesn't read ESEARCH's options yet. Sending is on port 465 with encryption from the start, and on 587 with STARTTLS for apps that offer only that. None of these ports is forwarded by the router.
+
+**Set up a mail app** in Mail's settings makes a mail app password named after the device and hands it over in the right form:
+
+- **iPhone, iPad, and Mac:** a configuration profile signed with the server's certificate, with the password inside. On a computer, a QR code opens it on the phone, through a link that works once, for 15 minutes.
+- **Thunderbird:** finds everything from the address, since Accordion serves Thunderbird's autoconfig file and adds an `autoconfig` record through the DNS host's token.
+- **Android and others:** SRV records for IMAP and sending (RFC 6186), and the server, ports, username, and password shown to copy. Outlook gets the settings to copy, since it needs Microsoft's Autodiscover.
+
+People sign in with their username or their full address. Five parts, each tried in Thunderbird and an Android mail app:
+
+1. **Reading:** sign-in, folders, opening messages, search through Mail's index, flags, IDLE, and quick catch-up.
+2. **Changing:** move, copy, delete, and saving into folders by the rules above, drafts both ways, and live updates between apps and the web.
+3. **Sending:** ports 465 and 587, From checks, the outgoing queue, and one copy in Sent.
+4. **Setup:** the settings card, Apple profiles, Thunderbird's autoconfig, and SRV records.
+5. **Away from home,** if it's chosen.
+
+Part 1, **Reading**, built December 25, 2026:
+
+- **The server listens on port 993** once it has a name and its certificate, encrypting each connection before Mail sees it, and doesn't ask the router to forward it. `ACCORDION_IMAP_LISTEN` listens elsewhere for trying it without root. Mail takes connections while it's on: 200 at once, 30 from one address.
+- **`mail-imap` speaks IMAP in the sandbox,** one process for each connection, with `imap-codec` 2.0's alpha, pinned, reading each command. It knows the open folder's UIDs, flags, and modseqs, and reads each message's bytes to answer for its envelope, structure, and parts, so the server never parses a message for IMAP. An envelope or the header alone fetches only the header from storage.
+- **Signing in** takes a username or any address of the person's, and only a mail app password. An address that gets one wrong 20 times in an hour can't sign in for the rest of it, and each wrong one waits 2 seconds. A connection checks its password every 5 minutes, so deleting it ends the apps that use it.
+- **Every question names a folder,** and the server checks it's the person's before anything else, so `mail-imap` can't reach anyone else's mail, even if a message took it over.
+- **Searches** for words (FROM, TO, CC, BCC, SUBJECT, BODY, TEXT) ask Mail's index, so they find whole words, as Mail's search does, rather than any part of one, and miss messages the index hasn't read yet. Flags, sizes, dates, and UIDs come from the folder. HEADER and the SENT dates read each message's header, for folders of up to 20,000 messages.
+- **Flags** follow both ways at once. Reading a body without PEEK marks it seen. A conditional change (UNCHANGEDSINCE) leaves alone what changed since, and says which. `\Deleted` and changing folders are refused until part 2.
+- **What leaves a folder is remembered,** by a trigger on every way a message leaves one, with the account's modseq at the time, so an app coming back with QRESYNC hears what went while it was away. A message waiting to be sent counts as gone from Drafts.
+- **Changes reach waiting apps at once:** each change to someone's mail tells their connections, which ask what changed since they last looked. A message that left is told after a FETCH, STORE, or SEARCH by number, never during one.
 
 ### The Network page
 
@@ -358,7 +390,8 @@ Your own domain comes before moving from Gmail, since a domain is what makes Acc
 
 ## Open questions
 
-- **Mail apps away from home** (step 6). Until the phone app exists, a phone's own mail app can't reach the server from outside. Opening IMAP to the internet would fix that, at some risk.
+- **Mail apps away from home** (step 6). Until the phone app exists, a phone's own mail app can't reach the server from outside. An admin could turn on ports 993 and 465 under a hidden label of the server's name, with the wildcard certificate link sharing uses, answering only handshakes that name it, with mail app passwords only and limits on failed sign-ins. Or mail apps wait for the phone app's tunnel. Decided after mail apps work at home, by how near the phone app is.
+- **How much memory an IMAP connection's sandbox takes** on a Raspberry Pi, which decides whether each connection keeps a process of its own.
 - **Can mail come in on port 25** at the developer's home? Not tried yet. The receiving page's test answers it.
 - **Deleting an account** deletes its mail. Giving someone's mail to another person, as their files can be, needs a design.
 - **Groups' mail,** such as `kids@`, and mail shared between people.

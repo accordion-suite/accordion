@@ -823,6 +823,7 @@ where
             &settings,
             tls_config.clone(),
             mail_listen()?,
+            imap_listen()?,
             until_stopped(),
         )?),
         None => None,
@@ -1279,6 +1280,23 @@ fn mail_listen() -> Result<SocketAddr, String> {
     Ok(SocketAddr::new(
         IpAddr::V6(std::net::Ipv6Addr::UNSPECIFIED),
         25,
+    ))
+}
+
+/// Where mail apps connect: port 993 at every address, or what
+/// `ACCORDION_IMAP_LISTEN` says, for trying mail apps without root.
+fn imap_listen() -> Result<SocketAddr, String> {
+    if let Ok(value) = std::env::var("ACCORDION_IMAP_LISTEN") {
+        return value.trim().parse().map_err(|_| {
+            format!(
+                "ACCORDION_IMAP_LISTEN is \"{value}\", which isn't an address and port. Set it \
+                 to one, such as [::]:9993."
+            )
+        });
+    }
+    Ok(SocketAddr::new(
+        IpAddr::V6(std::net::Ipv6Addr::UNSPECIFIED),
+        993,
     ))
 }
 

@@ -21,9 +21,10 @@ ignore = [
     # through core's co-editing service, and yrs 0.28.1 is the newest release
     # (November 2026). Drop this when yrs moves off it.
     "RUSTSEC-2026-0215",
-    # chrono is unmaintained, with no known vulnerability. Only dav-server
-    # uses it, for WebDAV's dates, and dav-server 0.11.0 is the newest release
-    # (November 2026). Drop this when dav-server moves off it.
+    # chrono is unmaintained, with no known vulnerability. Only dav-server,
+    # for WebDAV's dates, and imap-codec, for IMAP's in Mail's sandbox, use
+    # it, and neither has a release without it. Drop this when both move off
+    # it.
     "RUSTSEC-2026-0543",
     # curve25519-dalek 4.1.3 can multiply wrongly in its AVX-512 backend,
     # which version 4 builds only with nightly Rust. Accordion builds with
