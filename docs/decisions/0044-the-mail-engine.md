@@ -381,6 +381,13 @@ Part 2, **Changing**, built December 25, 2026:
 - **Drafts move both ways.** A draft saved by an app shows in the web's Drafts. Opening it there makes a draft of Mail's own in the same conversation, with its recipients, subject, text, pictures where the text showed them, and files; the app's message goes once that's kept. An app that deletes Mail's draft deletes it for good.
 - **Folders** are created, renamed, and deleted as labels. Mail's own folders are marked `\NoInferiors`, so nothing goes inside them, and an app that deletes a folder by moving it into Trash deletes it instead. A folder with folders inside it is deleted only once they are.
 
+Part 3, **Sending**, built December 26, 2026:
+
+- **The server listens on ports 465 and 587** beside 993, and the router forwards neither. On 465 it encrypts each connection before Mail sees it, as on 993. On 587 it hands Mail the connection as it is, with a way to start encryption, and Mail starts it when the app asks (STARTTLS). `ACCORDION_SMTPS_LISTEN` and `ACCORDION_SUBMISSION_LISTEN` listen elsewhere for trying it without root. The connections count toward the same 200 at once, and 30 from one address, as IMAP's.
+- **The receiver speaks SMTP for apps too.** `mail-receive` in the sandbox has a submission mode: it offers signing in (AUTH PLAIN and LOGIN) only once the connection is encrypted, takes nothing before it, and doesn't check where a message comes from, since the server sends it. A message still ends only at a dot after a CRLF. Wrong passwords count with IMAP's, so an address that gets 20 wrong in an hour stops for the rest of it, on either.
+- **Each message goes at once,** through the queue the web uses, with no time to undo it. The server reads it in the sandbox, as it reads one sent from the web, and checks its From: one address, which is the person's own, an alias, a catch-all address they get, or an account elsewhere, which sends it through that provider. The addresses the app names go where the web's would, including anyone in Bcc, whose header never leaves. A message without a Message-ID or a date gets them. The password is checked again before each address and message, so deleting it stops an app that's still connected.
+- **Sent keeps one copy.** Mail keeps it, read, as it does for the web, and part 2 drops the copy the app saves to Sent after, by its Message-ID.
+
 ### The Network page
 
 Sending, receiving, fetching pictures, and the lookups Mail needs are each listed ([decision 11](0011-the-network-page.md)). Blocklists aren't asked. If they're added, they get a switch of their own, since each lookup tells the list which server sent mail to this one.

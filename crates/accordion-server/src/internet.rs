@@ -1,7 +1,7 @@
 //! Other computers on the internet, for the modules that need them (Mail,
 //! decision 44): looking up mail servers, changing the records of domains
 //! at the server's DNS host, connecting to send, listening on port 25 for
-//! mail from other servers, and on port 993 for mail apps on the home
+//! mail from other servers, and on ports 993, 465, and 587 for mail apps on the home
 //! network.
 //!
 //! Modules reach nothing themselves. Going through here puts each kind of
@@ -117,14 +117,13 @@ impl Internet {
     /// a name. Encryption on port 25 uses `tls`, the server's own. It runs
     /// until `stopped` completes. `listen` is where mail comes in: port 25,
     /// unless a developer chose another with `ACCORDION_MAIL_LISTEN`.
-    /// `imap` is where mail apps connect: port 993, unless a developer
-    /// chose another with `ACCORDION_IMAP_LISTEN`.
+    /// `apps` is where mail apps connect.
     pub fn start<S: Future<Output = ()>>(
         &self,
         settings: &Settings,
         tls: Arc<rustls::ServerConfig>,
         listen: SocketAddr,
-        imap: SocketAddr,
+        apps: AppPorts,
         stopped: S,
     ) -> Result<impl Future<Output = ()> + use<S>, String> {
         let dns = Provider::new(settings.provider, settings.token.clone())
@@ -169,7 +168,7 @@ impl Internet {
                 () = publisher.run(stopped) => {}
                 () = follow => {}
                 () = internet.listen(listen, encrypt(tls.clone())) => {}
-                () = internet.listen_apps(imap, encrypt(tls)) => {}
+                () = internet.listen_apps(apps, encrypt(tls)) => {}
             }
         })
     }
@@ -279,9 +278,10 @@ impl Internet {
         tokio::join!(mapper.run(std::future::pending()), receiving);
     }
 
-    /// Listens on `imap` while a module takes mail apps, encrypting each
-    /// connection before handing it over. The router doesn't forward it.
-    async fn listen_apps(&self, imap: SocketAddr, encrypt: Encrypt) {
+    /// Listens on `ports` while a module takes mail apps, encrypting each
+    /// connection before handing it over, or on port 587 when the app asks.
+    /// The router forwards none of them.
+    async fn listen_apps(&self, ports: AppPorts, encrypt: Encrypt) {
         let mut wanted = self.visits.subscribe();
         loop {
             let Ok(visits) = wanted
@@ -292,68 +292,66 @@ impl Internet {
                 return;
             };
             let Some(visits) = visits else { continue };
-            let bound = match TcpListener::bind(imap).await {
-                Err(_) if imap.ip() == IpAddr::V6(std::net::Ipv6Addr::UNSPECIFIED) => {
-                    TcpListener::bind((std::net::Ipv4Addr::UNSPECIFIED, imap.port())).await
+            let mut listeners = Vec::new();
+            let mut problems = Vec::new();
+            for (port, address) in [
+                (AppPort::Imap, ports.imap),
+                (AppPort::Smtps, ports.smtps),
+                (AppPort::Submission, ports.submission),
+            ] {
+                match bind(address).await {
+                    Ok(listener) => listeners.push((port, address.port(), listener)),
+                    Err(err) => {
+                        let problem = format!(
+                            "Accordion couldn't listen for mail apps on port {}: {err}. Stop \
+                             the program using it, then restart Accordion.",
+                            address.port()
+                        );
+                        tracing::warn!("{problem}");
+                        problems.push(problem);
+                    }
                 }
-                bound => bound,
+            }
+            let listening = |port| {
+                listeners
+                    .iter()
+                    .find(|(one, _, _)| *one == port)
+                    .map(|(_, number, _)| *number)
             };
-            let listener = match bound {
-                Ok(listener) => listener,
-                Err(err) => {
-                    let problem = format!(
-                        "Accordion couldn't listen for mail apps on port {}: {err}. Stop the \
-                         program using it, then restart Accordion.",
-                        imap.port()
-                    );
-                    tracing::warn!("{problem}");
-                    self.apps.send_replace(AppsListening {
-                        imap: None,
-                        problem: Some(problem),
-                    });
-                    let _ = wanted.wait_for(Option::is_none).await;
-                    self.apps.send_replace(AppsListening::default());
-                    continue;
-                }
-            };
-            tracing::info!(%imap, "listening for mail apps");
             self.apps.send_replace(AppsListening {
-                imap: Some(imap.port()),
-                problem: None,
+                imap: listening(AppPort::Imap),
+                smtps: listening(AppPort::Smtps),
+                submission: listening(AppPort::Submission),
+                problem: problems.into_iter().next(),
             });
-            let accepting = async {
-                loop {
-                    let Ok((stream, from)) = listener.accept().await else {
-                        continue;
-                    };
-                    let from = SocketAddr::new(from.ip().to_canonical(), from.port());
-                    let (encrypt, visits) = (encrypt.clone(), visits.clone());
-                    // Each handshake on its own, so a slow one holds up
-                    // nobody else.
-                    tokio::spawn(async move {
-                        let Ok(Ok((stream, version))) =
-                            tokio::time::timeout(HANDSHAKE, encrypt(stream)).await
-                        else {
-                            return;
+            if !listeners.is_empty() {
+                tracing::info!(?ports, "listening for mail apps");
+            }
+            // Dropping them stops them.
+            let mut accepting = tokio::task::JoinSet::new();
+            for (port, _, listener) in listeners {
+                let (encrypt, visits) = (encrypt.clone(), visits.clone());
+                accepting.spawn(async move {
+                    loop {
+                        let Ok((stream, from)) = listener.accept().await else {
+                            continue;
                         };
-                        let visit = AppVisit {
-                            service: AppService::Imap,
-                            stream,
-                            from,
-                            encrypted: Some(version),
-                        };
-                        if let Err(mpsc::error::TrySendError::Full(visit)) = visits.try_send(visit)
-                        {
-                            let mut stream = visit.stream;
-                            let _ = stream
-                                .write_all(b"* BYE Too busy, try again later\r\n")
-                                .await;
-                        }
-                    });
+                        let from = SocketAddr::new(from.ip().to_canonical(), from.port());
+                        // Each handshake on its own, so a slow one holds up
+                        // nobody else.
+                        let visit = app_visit(port, stream, from, encrypt.clone(), visits.clone());
+                        tokio::spawn(visit);
+                    }
+                });
+            }
+            let running = async {
+                match accepting.is_empty() {
+                    true => std::future::pending().await,
+                    false => accepting.join_next().await,
                 }
             };
             tokio::select! {
-                () = accepting => {}
+                _ = running => {}
                 _ = wanted.wait_for(Option::is_none) => {}
             }
             tracing::info!("stopped listening for mail apps");
@@ -437,13 +435,86 @@ fn forwarded(status: &PortStatus) -> Option<bool> {
     }
 }
 
+/// Where mail apps connect: 993 for IMAP, 465 for sending encrypted from
+/// the start, and 587 for sending with STARTTLS, unless a developer chose
+/// others.
+#[derive(Clone, Copy, Debug)]
+pub struct AppPorts {
+    pub imap: SocketAddr,
+    pub smtps: SocketAddr,
+    pub submission: SocketAddr,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AppPort {
+    Imap,
+    Smtps,
+    Submission,
+}
+
+/// Listens on `address`. [::] takes IPv4 too, but fails where IPv6 is
+/// turned off, so IPv4 alone is tried then.
+async fn bind(address: SocketAddr) -> std::io::Result<TcpListener> {
+    match TcpListener::bind(address).await {
+        Err(_) if address.ip() == IpAddr::V6(std::net::Ipv6Addr::UNSPECIFIED) => {
+            TcpListener::bind((std::net::Ipv4Addr::UNSPECIFIED, address.port())).await
+        }
+        bound => bound,
+    }
+}
+
+/// Hands a mail app's connection to the module, encrypted first except on
+/// port 587, where encryption starts when the app asks.
+async fn app_visit(
+    port: AppPort,
+    stream: TcpStream,
+    from: SocketAddr,
+    encrypt: Encrypt,
+    visits: mpsc::Sender<AppVisit>,
+) {
+    let visit = match port {
+        AppPort::Submission => AppVisit {
+            service: AppService::Submission,
+            stream: Box::new(stream),
+            from,
+            encrypted: None,
+            starttls: Some(encrypt),
+        },
+        AppPort::Imap | AppPort::Smtps => {
+            let Ok(Ok((stream, version))) =
+                tokio::time::timeout(HANDSHAKE, encrypt(Box::new(stream))).await
+            else {
+                return;
+            };
+            AppVisit {
+                service: match port {
+                    AppPort::Imap => AppService::Imap,
+                    _ => AppService::Submission,
+                },
+                stream,
+                from,
+                encrypted: Some(version),
+                starttls: None,
+            }
+        }
+    };
+    if let Err(mpsc::error::TrySendError::Full(visit)) = visits.try_send(visit) {
+        let busy: &[u8] = match visit.service {
+            AppService::Imap => b"* BYE Too busy, try again later\r\n",
+            AppService::Submission => b"421 4.7.0 Too busy, try again later\r\n",
+        };
+        let mut stream = visit.stream;
+        let _ = stream.write_all(busy).await;
+    }
+}
+
 /// Encryption with the server's certificate, without HTTP's protocol
 /// names.
 fn encrypt(tls: Arc<rustls::ServerConfig>) -> Encrypt {
     let mut config = (*tls).clone();
     config.alpn_protocols.clear();
     let acceptor = TlsAcceptor::from(Arc::new(config));
-    Arc::new(move |stream: TcpStream| {
+    Arc::new(move |stream: Box<dyn Connection>| {
         let acceptor = acceptor.clone();
         Box::pin(async move {
             let secured = acceptor.accept(stream).await?;

@@ -823,7 +823,11 @@ where
             &settings,
             tls_config.clone(),
             mail_listen()?,
-            imap_listen()?,
+            accordion_server::internet::AppPorts {
+                imap: app_listen("ACCORDION_IMAP_LISTEN", 993)?,
+                smtps: app_listen("ACCORDION_SMTPS_LISTEN", 465)?,
+                submission: app_listen("ACCORDION_SUBMISSION_LISTEN", 587)?,
+            },
             until_stopped(),
         )?),
         None => None,
@@ -1283,20 +1287,23 @@ fn mail_listen() -> Result<SocketAddr, String> {
     ))
 }
 
-/// Where mail apps connect: port 993 at every address, or what
-/// `ACCORDION_IMAP_LISTEN` says, for trying mail apps without root.
-fn imap_listen() -> Result<SocketAddr, String> {
-    if let Ok(value) = std::env::var("ACCORDION_IMAP_LISTEN") {
+/// Where mail apps connect for one service: `port` at every address, or
+/// what `variable` says, for trying mail apps without root:
+/// `ACCORDION_IMAP_LISTEN` (993), `ACCORDION_SMTPS_LISTEN` (465), and
+/// `ACCORDION_SUBMISSION_LISTEN` (587).
+fn app_listen(variable: &str, port: u16) -> Result<SocketAddr, String> {
+    if let Ok(value) = std::env::var(variable) {
         return value.trim().parse().map_err(|_| {
             format!(
-                "ACCORDION_IMAP_LISTEN is \"{value}\", which isn't an address and port. Set it \
-                 to one, such as [::]:9993."
+                "{variable} is \"{value}\", which isn't an address and port. Set it to one, \
+                 such as [::]:{}.",
+                u32::from(port) + 9000
             )
         });
     }
     Ok(SocketAddr::new(
         IpAddr::V6(std::net::Ipv6Addr::UNSPECIFIED),
-        993,
+        port,
     ))
 }
 
