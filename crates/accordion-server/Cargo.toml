@@ -36,6 +36,10 @@ qrcode = { version = "0.15.0", default-features = false, features = ["svg"] }
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
+# Signs configuration profiles for Apple devices with the server's
+# certificate. Both are in the tree already, through the gateway's
+# certificates and core.
+sha2 = "0.11.1"
 thiserror = "2.0.21"
 tokio = { version = "1.53.3", features = ["fs", "io-util", "rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
 # Encryption for mail from other servers, with the server's certificate.
@@ -44,6 +48,7 @@ tower = { version = "0.5.3", features = ["util"] }
 tracing = "0.1.44"
 uuid = { version = "1.28.0", features = ["serde"] }
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+yasna = "0.6.0"
 
 [dev-dependencies]
 # The sync client, to connect through its tunnel to real servers in the

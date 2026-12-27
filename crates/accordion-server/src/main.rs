@@ -817,10 +817,12 @@ where
             work.await;
         }
     };
-    let tls_config = tls::server_config(certs);
+    let tls_config = tls::server_config(certs.clone());
     let internet = match &state.health.internet {
         Some(internet) => Some(internet.start(
             &settings,
+            gateway_dir.to_owned(),
+            certs,
             tls_config.clone(),
             mail_listen()?,
             accordion_server::internet::AppPorts {

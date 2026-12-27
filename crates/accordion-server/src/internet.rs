@@ -2,7 +2,9 @@
 //! decision 44): looking up mail servers, changing the records of domains
 //! at the server's DNS host, connecting to send, listening on port 25 for
 //! mail from other servers, and on ports 993, 465, and 587 for mail apps on the home
-//! network.
+//! network. It also answers HTTPS for other names a module points here, such
+//! as Thunderbird's `autoconfig` names, and signs profiles for Apple devices
+//! with the server's certificate.
 //!
 //! Modules reach nothing themselves. Going through here puts each kind of
 //! connection on the Network page (decision 11) and the health page.
@@ -10,19 +12,21 @@
 use std::future::Future;
 use std::io;
 use std::net::{IpAddr, SocketAddr};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use accordion_gateway::ServerName;
-use accordion_gateway::certificates::Settings;
-use accordion_gateway::dns::{DnsError, Provider};
+use accordion_gateway::certificates::{Renewer, Settings};
+use accordion_gateway::dns::{DnsError, Provider, Srv};
 use accordion_gateway::endpoint::{EndpointInput, EndpointPublisher, EndpointStatus};
 use accordion_gateway::lookups::{self, Lookups};
 use accordion_gateway::port_mapping::{Forward, PortMapper, PortStatus, Protocol};
+use accordion_gateway::tls::CertStore;
 use accordion_module::BoxFuture;
 use accordion_module::internet::{
-    AppService, AppVisit, AppsListening, Arrival, Connection, Dane, Encrypt, FetchError, Fetched,
-    LookupError, MailServer, Published, Receiving, RecordsError, Tlsa,
+    Answering, AppService, AppVisit, AppsListening, Arrival, Connection, Dane, Encrypt, FetchError,
+    Fetched, LookupError, MailServer, Published, Receiving, RecordsError, ServiceRecord, Tlsa,
 };
 use serde::Serialize;
 use tokio::io::AsyncWriteExt;
@@ -59,6 +63,9 @@ pub struct Internet {
     last_fetch: Arc<Mutex<Option<(SystemTime, bool)>>>,
     /// The same for a domain's policy, such as its MTA-STS one.
     last_policy: Arc<Mutex<Option<(SystemTime, bool)>>>,
+    /// Other names a module wants the server to answer for.
+    other_names: Arc<watch::Sender<Vec<String>>>,
+    answering: Arc<watch::Sender<Answering>>,
 }
 
 /// The port other mail servers deliver to.
@@ -70,6 +77,8 @@ const HANDSHAKE: Duration = Duration::from_secs(30);
 struct Site {
     name: ServerName,
     dns: Provider,
+    /// The server's certificates, its own and the one for other names.
+    certs: Arc<CertStore>,
 }
 
 /// How connecting to other mail servers goes.
@@ -107,6 +116,8 @@ impl Default for Internet {
             fetcher: Arc::default(),
             last_fetch: Arc::default(),
             last_policy: Arc::default(),
+            other_names: Arc::default(),
+            answering: Arc::default(),
         }
     }
 }
@@ -117,10 +128,17 @@ impl Internet {
     /// a name. Encryption on port 25 uses `tls`, the server's own. It runs
     /// until `stopped` completes. `listen` is where mail comes in: port 25,
     /// unless a developer chose another with `ACCORDION_MAIL_LISTEN`.
-    /// `apps` is where mail apps connect.
+    /// `apps` is where mail apps connect. `certs` serves certificates for
+    /// other names, kept in `gateway_dir` beside the server's own.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "each is one of the server's parts"
+    )]
     pub fn start<S: Future<Output = ()>>(
         &self,
         settings: &Settings,
+        gateway_dir: PathBuf,
+        certs: Arc<CertStore>,
         tls: Arc<rustls::ServerConfig>,
         listen: SocketAddr,
         apps: AppPorts,
@@ -135,8 +153,10 @@ impl Internet {
         let _ = self.site.set(Site {
             name: name.clone(),
             dns,
+            certs: certs.clone(),
         });
         let internet = self.clone();
+        let settings = settings.clone();
         Ok(async move {
             let mut label = internet.label.subscribe();
             let follow = async {
@@ -169,8 +189,90 @@ impl Internet {
                 () = follow => {}
                 () = internet.listen(listen, encrypt(tls.clone())) => {}
                 () = internet.listen_apps(apps, encrypt(tls)) => {}
+                () = internet.answer(&settings, gateway_dir, certs) => {}
             }
         })
+    }
+
+    /// Keeps a certificate for the other names modules want, while they
+    /// want any, getting a new one when they change.
+    async fn answer(&self, settings: &Settings, gateway_dir: PathBuf, certs: Arc<CertStore>) {
+        let mut wanted = self.other_names.subscribe();
+        loop {
+            let names = wanted.borrow_and_update().clone();
+            let parsed: Vec<ServerName> =
+                names.iter().filter_map(|name| name.parse().ok()).collect();
+            let renewer = if parsed.is_empty() {
+                certs.clear_named();
+                Ok(None)
+            } else {
+                Renewer::from_settings(&gateway_dir, settings, certs.clone())
+                    .map(|renewer| Some(renewer.for_names(&parsed)))
+            };
+            let renewer = match renewer {
+                Ok(renewer) => renewer,
+                Err(err) => {
+                    self.answering.send_replace(Answering {
+                        names,
+                        ready: false,
+                        problem: Some(err.to_string()),
+                    });
+                    if wanted.changed().await.is_err() {
+                        return;
+                    }
+                    continue;
+                }
+            };
+            let Some(renewer) = renewer else {
+                self.answering.send_replace(Answering::default());
+                if wanted.changed().await.is_err() {
+                    return;
+                }
+                continue;
+            };
+            let mut status = renewer.status();
+            let (stop, stopping) = tokio::sync::oneshot::channel::<()>();
+            let renewing = renewer.run(async {
+                let _ = stopping.await;
+            });
+            let follow = async {
+                loop {
+                    let now = status.borrow_and_update().clone();
+                    self.answering.send_replace(Answering {
+                        names: names.clone(),
+                        ready: now.validity.is_some(),
+                        problem: now.last_error.clone(),
+                    });
+                    if status.changed().await.is_err() {
+                        return;
+                    }
+                }
+            };
+            // The renewer stops once the names change, then the next one
+            // starts for them.
+            let until_changed = async {
+                let changed = wanted.changed().await.is_ok();
+                let _ = stop.send(());
+                changed
+            };
+            let (changed, ()) = tokio::join!(until_changed, async {
+                tokio::join!(renewing, follow);
+            });
+            if !changed {
+                return;
+            }
+        }
+    }
+
+    /// Whether the server answers HTTPS for `host`, one of the other names.
+    pub fn answers_for(&self, host: &str) -> bool {
+        let host = host.trim_end_matches('.').to_ascii_lowercase();
+        self.answering.borrow().names.contains(&host)
+    }
+
+    /// The server's own name, once it has one.
+    pub fn server_name(&self) -> Option<String> {
+        Some(self.site.get()?.name.to_string())
     }
 
     /// Listens on `listen` while a module wants mail, with the router
@@ -694,6 +796,112 @@ impl accordion_module::Internet for Internet {
                 Err(DnsError::NoZone { .. }) => Err(RecordsError::NotManaged),
                 Err(err) => Err(RecordsError::Failed(err.to_string())),
             }
+        })
+    }
+
+    fn service_records(&self, name: &str) -> BoxFuture<Result<Vec<ServiceRecord>, RecordsError>> {
+        let (site, name) = (self.site.clone(), name.to_owned());
+        Box::pin(async move {
+            let site = site.get().ok_or(RecordsError::NotManaged)?;
+            match site.dns.srv_records(&name).await {
+                Ok(found) => Ok(found
+                    .into_iter()
+                    .map(|srv| ServiceRecord {
+                        priority: srv.priority,
+                        weight: srv.weight,
+                        port: srv.port,
+                        target: srv.target,
+                    })
+                    .collect()),
+                Err(DnsError::NoZone { .. } | DnsError::Forbidden { .. }) => {
+                    Err(RecordsError::NotManaged)
+                }
+                Err(err) => Err(RecordsError::Failed(err.to_string())),
+            }
+        })
+    }
+
+    fn set_service_records(
+        &self,
+        name: &str,
+        records: Vec<ServiceRecord>,
+    ) -> BoxFuture<Result<(), RecordsError>> {
+        let (site, name) = (self.site.clone(), name.to_owned());
+        Box::pin(async move {
+            let site = site.get().ok_or(RecordsError::NotManaged)?;
+            let records: Vec<Srv> = records
+                .into_iter()
+                .map(|record| Srv {
+                    priority: record.priority,
+                    weight: record.weight,
+                    port: record.port,
+                    target: record.target,
+                })
+                .collect();
+            match site.dns.set_srv_records(&name, &records).await {
+                Ok(()) => {
+                    tracing::info!(%name, "changed a domain's SRV records");
+                    Ok(())
+                }
+                Err(DnsError::NoZone { .. } | DnsError::Forbidden { .. }) => {
+                    Err(RecordsError::NotManaged)
+                }
+                Err(err) => Err(RecordsError::Failed(err.to_string())),
+            }
+        })
+    }
+
+    fn point_here(&self, name: &str, here: bool) -> BoxFuture<Result<(), RecordsError>> {
+        let (site, name) = (self.site.clone(), name.to_owned());
+        Box::pin(async move {
+            let site = site.get().ok_or(RecordsError::NotManaged)?;
+            let server = site.name.to_string();
+            let changed = async {
+                if here {
+                    return site.dns.set_alias(&name, Some(&server)).await;
+                }
+                // Someone else's alias stays.
+                match site.dns.alias(&name).await? {
+                    Some(target) if target == server => site.dns.set_alias(&name, None).await,
+                    _ => Ok(()),
+                }
+            };
+            match changed.await {
+                Ok(()) => {
+                    tracing::info!(%name, here, "pointed a name at the server");
+                    Ok(())
+                }
+                Err(DnsError::NoZone { .. } | DnsError::Forbidden { .. }) => {
+                    Err(RecordsError::NotManaged)
+                }
+                Err(err) => Err(RecordsError::Failed(err.to_string())),
+            }
+        })
+    }
+
+    fn answer_for(&self, names: Vec<String>) {
+        let mut names: Vec<String> = names
+            .iter()
+            .map(|name| name.trim_end_matches('.').to_ascii_lowercase())
+            .collect();
+        names.sort();
+        names.dedup();
+        self.other_names.send_if_modified(|current| {
+            let changed = *current != names;
+            *current = names;
+            changed
+        });
+    }
+
+    fn answering(&self) -> watch::Receiver<Answering> {
+        self.answering.subscribe()
+    }
+
+    fn sign(&self, content: Vec<u8>) -> BoxFuture<Result<Vec<u8>, String>> {
+        let certified = self.site.get().and_then(|site| site.certs.certified(None));
+        Box::pin(async move {
+            let certified = certified.ok_or("The server doesn't have its certificate yet.")?;
+            crate::signing::sign(&certified, &content)
         })
     }
 

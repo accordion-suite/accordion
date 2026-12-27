@@ -2,6 +2,7 @@
 //! core services in `accordion-core` (decision 1 in `docs/decisions`).
 
 mod account;
+mod autoconfig;
 mod backups;
 pub mod connections;
 mod device;
@@ -29,6 +30,7 @@ mod retention;
 pub mod server_name;
 mod session;
 pub mod setup;
+mod signing;
 mod takeout;
 pub mod time_zone;
 pub mod transcripts;
@@ -144,6 +146,7 @@ fn routes(state: AppState, site: &Site, mounted: &modules::Mounted) -> Router {
         Site::Named { origin, .. } => Some(Arc::<str>::from(origin.as_str())),
     };
     let web_app_pages = mounted.in_web_app();
+    let internet = state.health.internet.clone();
     let remote_access = state.remote.clone();
     // Module routes sit inside the same host and cross-site checks as the
     // server's own (decision 7).
@@ -215,5 +218,8 @@ fn routes(state: AppState, site: &Site, mounted: &modules::Mounted) -> Router {
             reject_unknown_hosts,
         )),
     };
+    // Outside the check of the server's own name, so Thunderbird reaches
+    // Mail's autoconfig file under the names Mail points here.
+    let router = router.layer(from_fn_with_state(internet, autoconfig::autoconfig));
     router.layer(from_fn(requests::log))
 }
