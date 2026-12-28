@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use accordion_gateway::ServerName;
-use accordion_gateway::certificates::{Renewer, Settings};
+use accordion_gateway::certificates::{CertificateStatus, Renewer, Settings};
 use accordion_gateway::dns::{DnsError, Provider, Srv};
 use accordion_gateway::endpoint::{EndpointInput, EndpointPublisher, EndpointStatus};
 use accordion_gateway::lookups::{self, Lookups};
@@ -66,6 +66,9 @@ pub struct Internet {
     /// Other names a module wants the server to answer for.
     other_names: Arc<watch::Sender<Vec<String>>>,
     answering: Arc<watch::Sender<Answering>>,
+    /// The certificate for the other names, for the health page, while
+    /// there are any.
+    other_certificate: Arc<watch::Sender<Option<OtherCertificate>>>,
 }
 
 /// The port other mail servers deliver to.
@@ -118,6 +121,7 @@ impl Default for Internet {
             last_policy: Arc::default(),
             other_names: Arc::default(),
             answering: Arc::default(),
+            other_certificate: Arc::default(),
         }
     }
 }
@@ -212,10 +216,19 @@ impl Internet {
             let renewer = match renewer {
                 Ok(renewer) => renewer,
                 Err(err) => {
+                    let problem = err.to_string();
+                    self.other_certificate.send_replace(Some(OtherCertificate {
+                        names: names.clone(),
+                        status: CertificateStatus {
+                            failures: 1,
+                            last_error: Some(problem.clone()),
+                            ..CertificateStatus::default()
+                        },
+                    }));
                     self.answering.send_replace(Answering {
                         names,
                         ready: false,
-                        problem: Some(err.to_string()),
+                        problem: Some(problem),
                     });
                     if wanted.changed().await.is_err() {
                         return;
@@ -224,6 +237,7 @@ impl Internet {
                 }
             };
             let Some(renewer) = renewer else {
+                self.other_certificate.send_replace(None);
                 self.answering.send_replace(Answering::default());
                 if wanted.changed().await.is_err() {
                     return;
@@ -243,6 +257,10 @@ impl Internet {
                         ready: now.validity.is_some(),
                         problem: now.last_error.clone(),
                     });
+                    self.other_certificate.send_replace(Some(OtherCertificate {
+                        names: names.clone(),
+                        status: now,
+                    }));
                     if status.changed().await.is_err() {
                         return;
                     }
@@ -268,6 +286,12 @@ impl Internet {
     pub fn answers_for(&self, host: &str) -> bool {
         let host = host.trim_end_matches('.').to_ascii_lowercase();
         self.answering.borrow().names.contains(&host)
+    }
+
+    /// The certificate for the other names modules want, such as
+    /// `autoconfig.example.com` for Thunderbird, while they want any.
+    pub fn other_certificate(&self) -> Option<OtherCertificate> {
+        self.other_certificate.borrow().clone()
     }
 
     /// The server's own name, once it has one.
@@ -629,6 +653,14 @@ fn encrypt(tls: Arc<rustls::ServerConfig>) -> Encrypt {
             Ok((secured, version.to_owned()))
         })
     })
+}
+
+/// The certificate for the names modules want besides the server's own,
+/// as of now.
+#[derive(Clone)]
+pub struct OtherCertificate {
+    pub names: Vec<String>,
+    pub status: CertificateStatus,
 }
 
 /// How mail gets out, as of now.
@@ -1033,5 +1065,93 @@ mod tests {
         assert_eq!(sending.last, Some((at(5), false)));
         sending.note(at(6), true);
         assert_eq!(sending.failing_since, None);
+    }
+
+    /// The health page hears how the certificate for other names is doing,
+    /// from the one saved before, and nothing once no names are wanted.
+    #[tokio::test]
+    async fn tells_the_health_page_about_the_other_names_certificate() {
+        use accordion_gateway::certificates::Authority;
+        use accordion_gateway::dns::ProviderKind;
+        use accordion_module::Internet as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let settings = Settings {
+            name: "home.example.com".parse().unwrap(),
+            provider: ProviderKind::Desec,
+            token: "secret".into(),
+            authority: Authority::LetsEncryptStaging,
+        };
+        let names = ["autoconfig.example.com", "autoconfig.home.example.com"];
+        // Saved as the gateway saves it, so the renewer serves it without
+        // asking Let's Encrypt for one.
+        let key = rcgen::KeyPair::generate().unwrap();
+        let cert = rcgen::CertificateParams::new(names.map(str::to_owned).to_vec())
+            .unwrap()
+            .self_signed(&key)
+            .unwrap();
+        let saved = serde_json::json!({
+            "name": "home.example.com",
+            "names": names,
+            "directory": Authority::LetsEncryptStaging.directory().url(),
+            "chain_pem": cert.pem(),
+            "key_pem": key.serialize_pem(),
+        });
+        std::fs::write(dir.path().join("names-certificate.json"), saved.to_string()).unwrap();
+
+        let internet = Internet::default();
+        let certs = CertStore::new();
+        let answering = {
+            let internet = internet.clone();
+            let gateway = dir.path().to_owned();
+            let certs = certs.clone();
+            tokio::spawn(async move { internet.answer(&settings, gateway, certs).await })
+        };
+        assert!(internet.other_certificate().is_none());
+
+        let mut told = internet.other_certificate.subscribe();
+        internet.answer_for(vec![
+            "Autoconfig.Home.Example.com.".into(),
+            "autoconfig.example.com".into(),
+        ]);
+        let other = tokio::time::timeout(
+            Duration::from_secs(5),
+            told.wait_for(|other| {
+                other
+                    .as_ref()
+                    .is_some_and(|other| other.status.validity.is_some())
+            }),
+        )
+        .await
+        .expect("the saved certificate loads")
+        .unwrap()
+        .clone()
+        .unwrap();
+        assert_eq!(other.names, names);
+        assert_eq!(internet.other_certificate().unwrap().names, names);
+        assert!(certs.certified(Some("autoconfig.example.com")).is_some());
+        let health = crate::health::Health {
+            internet: Some(internet.clone()),
+            ..crate::health::Health::default()
+        };
+        let checks = health.checks(SystemTime::now());
+        let check = checks
+            .iter()
+            .find(|check| check.id == "mail_setup")
+            .expect("the health page lists it");
+        assert!(
+            check
+                .summary
+                .contains("autoconfig.example.com and autoconfig.home.example.com"),
+            "{}",
+            check.summary
+        );
+
+        internet.answer_for(Vec::new());
+        tokio::time::timeout(Duration::from_secs(5), told.wait_for(Option::is_none))
+            .await
+            .expect("no names, no certificate")
+            .unwrap();
+        answering.abort();
     }
 }

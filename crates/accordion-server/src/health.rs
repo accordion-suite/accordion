@@ -1,9 +1,9 @@
-//! Server health, in the web app's Settings: how the server's certificate,
-//! its name's address record, `accordion.local`, stored files, backups, and
-//! updates are doing, for the household admin.
+//! Server health, in the web app's Settings: how the server's certificates,
+//! its name's address record, `accordion.local`, stored files, backups,
+//! updates, and mail are doing, for the admin.
 //!
-//! The spec's health page also covers disk space, SMART status, encryption,
-//! and mail. Each will add a check here once it exists.
+//! The spec's health page also covers disk space, SMART status, and
+//! encryption. Each will add a check here once it exists.
 
 use std::fmt::Write as _;
 use std::time::{Duration, SystemTime};
@@ -25,7 +25,7 @@ use serde::Serialize;
 use tokio::sync::watch;
 
 use crate::AppState;
-use crate::internet::{FAILING_FOR, Internet, MailHealth};
+use crate::internet::{FAILING_FOR, Internet, MailHealth, OtherCertificate};
 use crate::link_sharing::{LinkHealth, LinkSharing};
 use crate::remote::{RemoteAccess, RemoteHealth};
 use crate::updates::{CheckResult, UpdateStatus};
@@ -190,6 +190,13 @@ impl Health {
             if let Some(receiving) = &mail.receiving {
                 checks.push(receiving_check(receiving));
             }
+        }
+        if let Some(other) = self.internet.as_ref().and_then(Internet::other_certificate) {
+            let authority = self
+                .name
+                .as_ref()
+                .map_or(Authority::LetsEncrypt, |name| name.authority);
+            checks.push(other_certificate_check(&other, authority, now));
         }
         if let Some(check) = self
             .transcripts
@@ -544,6 +551,102 @@ fn certificate_check(health: &NameHealth, status: &CertificateStatus, now: Syste
         title: "Certificate",
         state,
         summary,
+    }
+}
+
+/// The certificate for names modules want besides the server's own, such as
+/// `autoconfig.example.com`, where Thunderbird looks for a mail server's
+/// settings. Without it mail still works and people type the settings in,
+/// so it's never more than a warning.
+fn other_certificate_check(
+    other: &OtherCertificate,
+    authority: Authority,
+    now: SystemTime,
+) -> Check {
+    let names = name_list(&other.names);
+    let status = &other.status;
+    let (mut state, mut summary) = match status.validity {
+        None if status.last_error.is_none() => (
+            Level::Ok,
+            format!(
+                "Accordion is getting a certificate for {names}, so Thunderbird can find this \
+                 server's settings by itself. This can take a few minutes."
+            ),
+        ),
+        None => (
+            Level::Warning,
+            format!(
+                "Accordion couldn't get a certificate for {names}, so Thunderbird can't find \
+                 this server's settings by itself. People can still enter them by hand, from \
+                 Settings under Mail apps."
+            ),
+        ),
+        Some(validity) => match validity.expires_at.duration_since(now) {
+            Err(_) => (
+                Level::Warning,
+                format!(
+                    "The certificate for {names} has expired, so Thunderbird can't find this \
+                     server's settings by itself."
+                ),
+            ),
+            Ok(left) if left < EXPIRY_PROBLEM => (
+                Level::Warning,
+                format!("The certificate for {names} expires in {}.", in_words(left)),
+            ),
+            Ok(_) if status.failures > 0 => (
+                Level::Warning,
+                format!(
+                    "The certificate for {names} is due for renewal, and Accordion couldn't \
+                     renew it."
+                ),
+            ),
+            Ok(left) => {
+                let renewal = match validity.renew_at.duration_since(now) {
+                    _ if status.renewing => "Accordion is renewing it now.".to_owned(),
+                    Ok(wait) if !wait.is_zero() => {
+                        format!("Accordion renews it in {}.", in_words(wait))
+                    }
+                    _ => "Accordion renews it soon.".to_owned(),
+                };
+                (
+                    Level::Ok,
+                    format!(
+                        "The certificate for {names}, where Thunderbird finds this server's \
+                         settings, expires in {}. {renewal}",
+                        in_words(left)
+                    ),
+                )
+            }
+        },
+    };
+    if let Some(error) = &status.last_error {
+        let _ = write!(summary, " The last try failed. {error}");
+        if let Some(retry_at) = status.retry_at {
+            let wait = retry_at.duration_since(now).unwrap_or_default();
+            let _ = write!(summary, " Accordion will try again in {}.", in_words(wait));
+        }
+    }
+    if authority == Authority::LetsEncryptStaging {
+        state = state.max(Level::Warning);
+        summary.push_str(" It's a test certificate, which Thunderbird doesn't trust.");
+    }
+    Check {
+        id: "mail_setup",
+        title: "Mail app setup",
+        state,
+        summary,
+    }
+}
+
+/// Names for a sentence: "a", "a and b", "a, b, and c", or the first two
+/// and how many more.
+fn name_list(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [one, two] => format!("{one} and {two}"),
+        [one, two, three] => format!("{one}, {two}, and {three}"),
+        [one, two, rest @ ..] => format!("{one}, {two}, and {} other names", rest.len()),
     }
 }
 
@@ -1941,6 +2044,102 @@ mod tests {
         assert_eq!(in_words(Duration::from_secs(5 * 60)), "five minutes");
         assert_eq!(in_words(Duration::from_secs(90 * 60)), "one hour");
         assert_eq!(in_words(30 * DAY), "30 days");
+    }
+
+    #[test]
+    fn says_how_the_certificate_for_mail_setup_is_doing() {
+        let names = |n: usize| -> Vec<String> {
+            (0..n)
+                .map(|i| format!("autoconfig.example{i}.com"))
+                .collect()
+        };
+        assert_eq!(name_list(&names(1)), "autoconfig.example0.com");
+        assert_eq!(
+            name_list(&names(2)),
+            "autoconfig.example0.com and autoconfig.example1.com"
+        );
+        assert_eq!(
+            name_list(&names(3)),
+            "autoconfig.example0.com, autoconfig.example1.com, and autoconfig.example2.com"
+        );
+        assert_eq!(
+            name_list(&names(5)),
+            "autoconfig.example0.com, autoconfig.example1.com, and 3 other names"
+        );
+
+        let check = |status: CertificateStatus, authority| {
+            other_certificate_check(
+                &OtherCertificate {
+                    names: names(1),
+                    status,
+                },
+                authority,
+                now(),
+            )
+        };
+        let getting = check(CertificateStatus::default(), Authority::LetsEncrypt);
+        assert_eq!(getting.id, "mail_setup");
+        assert_eq!(getting.state, Level::Ok);
+        assert!(
+            getting
+                .summary
+                .starts_with("Accordion is getting a certificate")
+        );
+
+        let fresh = check(valid_for(80 * DAY, 50 * DAY), Authority::LetsEncrypt);
+        assert_eq!(fresh.state, Level::Ok);
+        assert_eq!(
+            fresh.summary,
+            "The certificate for autoconfig.example0.com, where Thunderbird finds this \
+             server's settings, expires in 80 days. Accordion renews it in 50 days."
+        );
+
+        let refused = check(
+            CertificateStatus {
+                failures: 1,
+                last_error: Some("deSEC refused the token.".into()),
+                retry_at: Some(now() + Duration::from_secs(2 * 60 * 60)),
+                ..CertificateStatus::default()
+            },
+            Authority::LetsEncrypt,
+        );
+        assert_eq!(refused.state, Level::Warning);
+        assert!(
+            refused
+                .summary
+                .starts_with("Accordion couldn't get a certificate")
+        );
+        assert!(refused.summary.ends_with(
+            "The last try failed. deSEC refused the token. Accordion will try again in two hours."
+        ));
+
+        // Mail works without it, so even an expired one is only a warning.
+        let expired = CertificateStatus {
+            validity: Some(Validity {
+                renew_at: now() - 30 * DAY,
+                expires_at: now() - DAY,
+            }),
+            ..CertificateStatus::default()
+        };
+        let expired = check(expired, Authority::LetsEncrypt);
+        assert_eq!(expired.state, Level::Warning);
+        assert!(expired.summary.contains("has expired"));
+        let soon = check(valid_for(3 * DAY, Duration::ZERO), Authority::LetsEncrypt);
+        assert_eq!(soon.state, Level::Warning);
+        assert!(soon.summary.ends_with("expires in three days."));
+        let failing = check(
+            CertificateStatus {
+                failures: 2,
+                ..valid_for(20 * DAY, Duration::ZERO)
+            },
+            Authority::LetsEncrypt,
+        );
+        assert_eq!(failing.state, Level::Warning);
+        assert!(failing.summary.contains("couldn't renew it"));
+
+        let test = check(valid_for(80 * DAY, 50 * DAY), Authority::LetsEncryptStaging);
+        assert_eq!(test.state, Level::Warning);
+        assert!(test.summary.ends_with("which Thunderbird doesn't trust."));
     }
 
     #[test]
