@@ -3,9 +3,18 @@
 version = 4
 
 [[package]]
+name = "abnf-core"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "512117e495e0f6e9b5f0511b344d8e98b0bb77347a2f25ee65e59eacf5f83a9d"
+dependencies = [
+ "nom",
+]
+
+[[package]]
 name = "accordion-core"
 version = "0.1.0"
-source = "git+https://github.com/accordion-suite/accordion-core#52a2dd14cf91f6e269d3be90ceba9c197967f2aa"
+source = "git+https://github.com/accordion-suite/accordion-core#fb4f3cda0514d1b79bf240be19d0b0bcac706aa8"
 dependencies = [
  "accordion-sandbox",
  "accordion-types",
@@ -16,7 +25,7 @@ dependencies = [
  "html5ever",
  "jiff",
  "libc",
- "quick-xml",
+ "quick-xml 0.43.0",
  "rusqlite",
  "rustls",
  "serde_json",
@@ -48,7 +57,7 @@ dependencies = [
  "ego-tree",
  "jiff",
  "pulldown-cmark",
- "quick-xml",
+ "quick-xml 0.42.0",
  "scraper",
  "serde",
  "serde_json",
@@ -87,7 +96,7 @@ dependencies = [
 [[package]]
 name = "accordion-gateway"
 version = "0.1.0"
-source = "git+https://github.com/accordion-suite/accordion-gateway#01d3b016d31cf78c1f24357654f166d2ed88483e"
+source = "git+https://github.com/accordion-suite/accordion-gateway#629d42a218df6d64d1bc9eb52f13822d7870cda2"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -118,7 +127,7 @@ dependencies = [
 [[package]]
 name = "accordion-mail"
 version = "0.1.0"
-source = "git+https://github.com/accordion-suite/accordion-mail#6b8ee89a4fe49ece808c32965b33927ec05b8dd6"
+source = "git+https://github.com/accordion-suite/accordion-mail#51b9fe2569ade909c3c7058443abbe14a9eb7cb7"
 dependencies = [
  "accordion-core",
  "accordion-module",
@@ -130,10 +139,12 @@ dependencies = [
  "flate2",
  "getrandom 0.4.4",
  "idna",
+ "imap-codec",
  "mail-auth",
  "mail-builder",
  "mail-parser",
- "quick-xml",
+ "qrcode",
+ "quick-xml 0.43.0",
  "ring",
  "rsa 0.10.0",
  "rustls",
@@ -154,7 +165,7 @@ dependencies = [
 [[package]]
 name = "accordion-module"
 version = "0.1.0"
-source = "git+https://github.com/accordion-suite/accordion-core#52a2dd14cf91f6e269d3be90ceba9c197967f2aa"
+source = "git+https://github.com/accordion-suite/accordion-core#fb4f3cda0514d1b79bf240be19d0b0bcac706aa8"
 dependencies = [
  "accordion-core",
  "accordion-types",
@@ -168,7 +179,7 @@ dependencies = [
 [[package]]
 name = "accordion-notes"
 version = "0.1.0"
-source = "git+https://github.com/accordion-suite/accordion-notes#42b9506cdbddaf4be277828f37d285d8976fe86f"
+source = "git+https://github.com/accordion-suite/accordion-notes#e4d2053192e8851779d8a31a0115c816917b0bf4"
 dependencies = [
  "accordion-core",
  "accordion-module",
@@ -186,7 +197,7 @@ dependencies = [
 [[package]]
 name = "accordion-sandbox"
 version = "0.1.0"
-source = "git+https://github.com/accordion-suite/accordion-core#52a2dd14cf91f6e269d3be90ceba9c197967f2aa"
+source = "git+https://github.com/accordion-suite/accordion-core#fb4f3cda0514d1b79bf240be19d0b0bcac706aa8"
 dependencies = [
  "landlock",
  "libc",
@@ -225,6 +236,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -233,13 +245,14 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "uuid",
+ "yasna",
  "zip",
 ]
 
 [[package]]
 name = "accordion-sync"
 version = "0.1.0"
-source = "git+https://github.com/accordion-suite/accordion-core#52a2dd14cf91f6e269d3be90ceba9c197967f2aa"
+source = "git+https://github.com/accordion-suite/accordion-core#fb4f3cda0514d1b79bf240be19d0b0bcac706aa8"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -268,7 +281,7 @@ dependencies = [
 [[package]]
 name = "accordion-types"
 version = "0.1.0"
-source = "git+https://github.com/accordion-suite/accordion-core#52a2dd14cf91f6e269d3be90ceba9c197967f2aa"
+source = "git+https://github.com/accordion-suite/accordion-core#fb4f3cda0514d1b79bf240be19d0b0bcac706aa8"
 dependencies = [
  "serde",
  "uuid",
@@ -544,6 +557,23 @@ checksum = "d2f6c7dbe95a6ed67ad9f18e57daf93a2f034c524b99fd2b76d18fdfeb6660aa"
 dependencies = [
  "hybrid-array",
  "zeroize",
+]
+
+[[package]]
+name = "bounded-static"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0beb903daa49b43bcafb5d5eebe633f9ad638d8b16cd08f95fb05ee7bd099321"
+
+[[package]]
+name = "bounded-static-derive"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e0af050e27e5d57aa14975f97fe47a134c46a390f91819f23a625319a7111bfa"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -1999,6 +2029,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "imap-codec"
+version = "2.0.0-alpha.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "46448c53bb742528ca2ad03786bb11fe0327433ebeb978f208e6b9303513558c"
+dependencies = [
+ "abnf-core",
+ "base64 0.23.1",
+ "chrono",
+ "imap-types",
+ "log",
+ "nom",
+]
+
+[[package]]
+name = "imap-types"
+version = "2.0.0-alpha.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e481cf9ab998eeea7b4c6b0b638ca21751402340fbaa3932fca5576b4b95a819"
+dependencies = [
+ "base64 0.23.1",
+ "bounded-static",
+ "bounded-static-derive",
+ "chrono",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "indenter"
 version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2923,6 +2980,15 @@ name = "quick-xml"
 version = "0.42.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "41b1177fdf999d2321d3fb46ff47159d9c1fb9ad66a4879f8c50a0b504615e9b"
+dependencies = [
+ "memchr",
+]
+
+[[package]]
+name = "quick-xml"
+version = "0.43.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d2163a4eb88ec81db00536d33b0a98bc395555c95c6df9da1e5e12b9733b40d7"
 dependencies = [
  "memchr",
 ]
