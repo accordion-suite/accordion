@@ -332,6 +332,27 @@ impl Internet {
         Some(self.site.get()?.name.to_string())
     }
 
+    /// A server named `name` that answers for `others` too, for tests of
+    /// what those names reach.
+    #[cfg(test)]
+    pub(crate) fn answering_for_tests(name: &str, others: &[&str]) -> Self {
+        use accordion_gateway::dns::ProviderKind;
+
+        let internet = Self::default();
+        internet.site.set(Site {
+            name: name.parse().expect("a test server's name is valid"),
+            dns: Provider::new(ProviderKind::Desec, String::from("secret"))
+                .expect("a test DNS host starts"),
+            certs: CertStore::new(),
+        });
+        internet.answering.send_replace(Answering {
+            names: others.iter().map(|name| (*name).to_owned()).collect(),
+            ready: true,
+            problem: None,
+        });
+        internet
+    }
+
     /// Listens on `listen` while a module wants mail, with the router
     /// forwarding port 25 to it.
     async fn listen(&self, listen: SocketAddr, encrypt: Encrypt) {

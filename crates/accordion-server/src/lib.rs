@@ -220,6 +220,6 @@ fn routes(state: AppState, site: &Site, mounted: &modules::Mounted) -> Router {
     };
     // Outside the check of the server's own name, so Thunderbird reaches
     // Mail's autoconfig file under the names Mail points here.
-    let router = router.layer(from_fn_with_state(internet, autoconfig::autoconfig));
+    let router = autoconfig::around(router, internet);
     router.layer(from_fn(requests::log))
 }
