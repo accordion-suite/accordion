@@ -42,7 +42,7 @@ use crate::web_fetch::WebFetcher;
 pub struct Internet {
     lookups: Lookups,
     /// Set once the server serves its name.
-    site: Arc<OnceLock<Site>>,
+    site: Arc<SiteCell>,
     /// The label a module wants an address record at, under the server's
     /// name.
     label: Arc<watch::Sender<Option<&'static str>>>,
@@ -76,6 +76,39 @@ const MAIL_PORT: u16 = 25;
 
 /// How long a mail app has to start encryption.
 const HANDSHAKE: Duration = Duration::from_secs(30);
+
+/// The DNS host and certificates, once `start` has them.
+#[derive(Default)]
+struct SiteCell {
+    site: OnceLock<Site>,
+    set: watch::Sender<bool>,
+}
+
+/// How long a module asking for the DNS host before `start` waits for it.
+/// Modules start before the server serves its name, and Mail points mail
+/// apps here as it starts, which would otherwise hear that the records are
+/// kept by hand and never try again.
+const SITE_WAIT: Duration = Duration::from_secs(30);
+
+impl SiteCell {
+    fn get(&self) -> Option<&Site> {
+        self.site.get()
+    }
+
+    fn set(&self, site: Site) {
+        let _ = self.site.set(site);
+        self.set.send_replace(true);
+    }
+
+    /// The site, waiting up to `SITE_WAIT` for `start` to set it.
+    async fn ready(&self) -> Option<&Site> {
+        if self.site.get().is_none() {
+            let mut set = self.set.subscribe();
+            let _ = tokio::time::timeout(SITE_WAIT, set.wait_for(|set| *set)).await;
+        }
+        self.site.get()
+    }
+}
 
 struct Site {
     name: ServerName,
@@ -154,7 +187,7 @@ impl Internet {
         let publisher = EndpointPublisher::new(dns.clone(), inputs);
         let mut status = publisher.status();
         let name = settings.name.clone();
-        let _ = self.site.set(Site {
+        self.site.set(Site {
             name: name.clone(),
             dns,
             certs: certs.clone(),
@@ -735,7 +768,7 @@ impl accordion_module::Internet for Internet {
     fn records(&self, name: &str) -> BoxFuture<Result<Vec<String>, RecordsError>> {
         let (site, name) = (self.site.clone(), name.to_owned());
         Box::pin(async move {
-            let site = site.get().ok_or(RecordsError::NotManaged)?;
+            let site = site.ready().await.ok_or(RecordsError::NotManaged)?;
             match site.dns.txt_records(&name).await {
                 Ok(found) => Ok(found),
                 // Another domain, which an admin can let the token change.
@@ -750,7 +783,7 @@ impl accordion_module::Internet for Internet {
     fn set_records(&self, name: &str, values: Vec<String>) -> BoxFuture<Result<(), RecordsError>> {
         let (site, name) = (self.site.clone(), name.to_owned());
         Box::pin(async move {
-            let site = site.get().ok_or(RecordsError::NotManaged)?;
+            let site = site.ready().await.ok_or(RecordsError::NotManaged)?;
             match site.dns.set_txt_records(&name, &values).await {
                 Ok(()) => {
                     tracing::info!(%name, "changed a domain's TXT records");
@@ -797,7 +830,7 @@ impl accordion_module::Internet for Internet {
     fn mail_records(&self, domain: &str) -> BoxFuture<Result<Vec<MailServer>, RecordsError>> {
         let (site, domain) = (self.site.clone(), domain.to_owned());
         Box::pin(async move {
-            let site = site.get().ok_or(RecordsError::NotManaged)?;
+            let site = site.ready().await.ok_or(RecordsError::NotManaged)?;
             match site.dns.mx_records(&domain).await {
                 Ok(found) => servers(found).map_err(|_| RecordsError::NotManaged),
                 Err(DnsError::NoZone { .. } | DnsError::Forbidden { .. }) => {
@@ -815,7 +848,7 @@ impl accordion_module::Internet for Internet {
     ) -> BoxFuture<Result<(), RecordsError>> {
         let (site, domain) = (self.site.clone(), domain.to_owned());
         Box::pin(async move {
-            let site = site.get().ok_or(RecordsError::NotManaged)?;
+            let site = site.ready().await.ok_or(RecordsError::NotManaged)?;
             let records: Vec<(u16, String)> = servers
                 .into_iter()
                 .map(|server| (server.preference, server.host))
@@ -834,7 +867,7 @@ impl accordion_module::Internet for Internet {
     fn service_records(&self, name: &str) -> BoxFuture<Result<Vec<ServiceRecord>, RecordsError>> {
         let (site, name) = (self.site.clone(), name.to_owned());
         Box::pin(async move {
-            let site = site.get().ok_or(RecordsError::NotManaged)?;
+            let site = site.ready().await.ok_or(RecordsError::NotManaged)?;
             match site.dns.srv_records(&name).await {
                 Ok(found) => Ok(found
                     .into_iter()
@@ -860,7 +893,7 @@ impl accordion_module::Internet for Internet {
     ) -> BoxFuture<Result<(), RecordsError>> {
         let (site, name) = (self.site.clone(), name.to_owned());
         Box::pin(async move {
-            let site = site.get().ok_or(RecordsError::NotManaged)?;
+            let site = site.ready().await.ok_or(RecordsError::NotManaged)?;
             let records: Vec<Srv> = records
                 .into_iter()
                 .map(|record| Srv {
@@ -886,7 +919,7 @@ impl accordion_module::Internet for Internet {
     fn point_here(&self, name: &str, here: bool) -> BoxFuture<Result<(), RecordsError>> {
         let (site, name) = (self.site.clone(), name.to_owned());
         Box::pin(async move {
-            let site = site.get().ok_or(RecordsError::NotManaged)?;
+            let site = site.ready().await.ok_or(RecordsError::NotManaged)?;
             let server = site.name.to_string();
             let changed = async {
                 if here {
@@ -1065,6 +1098,45 @@ mod tests {
         assert_eq!(sending.last, Some((at(5), false)));
         sending.note(at(6), true);
         assert_eq!(sending.failing_since, None);
+    }
+
+    /// Modules start before the server serves its name, so a module asking
+    /// for records then waits for the DNS host rather than hearing that the
+    /// records are kept by hand.
+    #[tokio::test(start_paused = true)]
+    async fn asks_before_the_server_starts_wait_for_its_dns_host() {
+        use accordion_gateway::certificates::Authority;
+        use accordion_gateway::dns::ProviderKind;
+        use accordion_module::Internet as _;
+
+        let internet = Internet::default();
+        let asked = tokio::time::Instant::now();
+        let found = internet.service_records("_imaps._tcp.example.com").await;
+        assert!(matches!(found, Err(RecordsError::NotManaged)));
+        assert!(
+            asked.elapsed() >= SITE_WAIT,
+            "a server that never starts gives up only after waiting"
+        );
+
+        let settings = Settings {
+            name: "home.example.com".parse().unwrap(),
+            provider: ProviderKind::Desec,
+            token: "secret".into(),
+            authority: Authority::LetsEncryptStaging,
+        };
+        let cell = Arc::new(SiteCell::default());
+        let waiting = tokio::spawn({
+            let cell = cell.clone();
+            async move { cell.ready().await.map(|site| site.name.to_string()) }
+        });
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert!(!waiting.is_finished(), "it waits for the server to start");
+        cell.set(Site {
+            name: settings.name.clone(),
+            dns: Provider::new(settings.provider, settings.token.clone()).unwrap(),
+            certs: CertStore::new(),
+        });
+        assert_eq!(waiting.await.unwrap().as_deref(), Some("home.example.com"));
     }
 
     /// The health page hears how the certificate for other names is doing,

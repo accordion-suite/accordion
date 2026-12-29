@@ -57,5 +57,7 @@ accordion-sync = { git = "https://github.com/accordion-suite/accordion-core", ve
 rcgen = { version = "0.14.10", default-features = false, features = ["crypto", "pem", "ring"] }
 ring = "0.17.14"
 tempfile = "3.27.0"
+# Moves time on in tests that would wait for it.
+tokio = { version = "1.53.3", features = ["test-util"] }
 # Makes Takeout archives for the import tests (decision 34).
 zip = { version = "9.2.1", default-features = false }
