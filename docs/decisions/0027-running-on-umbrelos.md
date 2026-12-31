@@ -1,7 +1,9 @@
 # 27. Running on umbrelOS
 
-- **Status:** Accepted
+- **Status:** Accepted, updated December 31, 2026
 - **Date:** November 12, 2026
+
+On December 31, 2026, the developer chose to aim for Umbrel's official App Store, with the community store for open testing until then. See [Toward the official App Store](#toward-the-official-app-store).
 
 ## Context
 
@@ -66,6 +68,7 @@ Cons:
 - **Umbrel's team reviews each change,** so a fix can wait days.
 - **Reviewers question host networking** and other host access, which Accordion may need (see below).
 - **Too early.** Accordion is a test release, and the App Store is for apps people can rely on.
+- **Each release becomes a pull request** to Umbrel's repo, once an app's developer ships its own updates.
 
 ### Option C: Install the .deb on umbrelOS itself
 
@@ -126,7 +129,7 @@ The container uses the Pi's network directly, as the .deb install does, but on p
 
 ## Recommendation
 
-**Option A, a community app store, with host networking (N2).** Option B follows once Accordion leaves testing. Option D stays the fallback if the container can't keep the worker sandbox or the household finds the Pi too slow with everything on it.
+**Option A, a community app store, with host networking (N2).** Option B follows once Accordion leaves testing. As of December 31, the package is built to option B's rules from the start, so that step changes only its metadata (see [Toward the official App Store](#toward-the-official-app-store)). Option D stays the fallback if the container can't keep the worker sandbox or the household finds the Pi too slow with everything on it.
 
 Option A is the only option that gives the household daily use on the Pi it has, without risking its other apps. It also builds the container image that decision 9 put next. Host networking keeps remote access and links working the way decisions 21 and 22 designed them, instead of turning them into steps the admin does by hand.
 
@@ -167,9 +170,61 @@ The Umbrel launch button opens Accordion's setup wizard. Decision 5's claim with
 
 Docker's default seccomp profile has allowed Landlock's system calls since 2022 ([moby/moby, "seccomp: add support for Landlock syscalls in default policy"](https://git.causa-arcana.com/kotovalexarian-likes-github/moby--moby/commit/af819bf623a8d414289b24f9817c6317cf3f96d5)), and a container can add its own seccomp filter on top. So the sandbox launcher from decision 14 should work unchanged inside the container. This is the first thing to test, because if it fails, workers can't run safely, and option D becomes the answer.
 
+### Toward the official App Store
+
+On December 31, 2026, the developer chose to aim for Umbrel's official App Store, since people have to find a community store's address before they can install from it. This section was written then, from Umbrel's app repo at commit `ff60d75` and umbrelOS's own code at commit `661230d`.
+
+#### What Umbrel asks now
+
+Umbrel changed its rules on December 3, 2026 ([getumbrel/umbrel-apps `03844b76`](https://github.com/getumbrel/umbrel-apps/commit/03844b76)), and softened them on December 15 ([`b81287d5`](https://github.com/getumbrel/umbrel-apps/commit/b81287d5)). Before then, the repo welcomed anyone's pull request.
+
+- **Pull requests for new apps come from their developers or maintainers.** Others request the app, and Umbrel packages it.
+- **The app must be established:** its age, its release history, and signs that people beyond its authors self-host it and rely on it. A small community counts, and there's no star count to reach.
+- **An app that's just getting started belongs in a community store,** and Umbrel's packaging guide says not to open a pull request for one.
+- **Umbrel calls this a pause** "while we make some changes to umbrelOS", with no end date.
+- **When it's unclear,** Umbrel asks for an app request that describes the app.
+
+#### The plan
+
+1. **Open an app request now,** as Accordion's developer. It says plainly where Accordion is (test releases since November, one household so far) and asks whether Umbrel would take a pull request now or after open testing.
+2. **Build the package to the official App Store's rules** (below), so moving there changes only the metadata.
+3. **Open testing through `accordion-umbrel`** meanwhile. Testers' issues and release history are what the request points to later.
+4. **Open the pull request** when Umbrel says yes, or once open testing has users to show.
+
+#### One ID in both stores
+
+The app's ID is **`accordion`** in the community store too, not `accordion-suite`. This replaces the ID in **Consequences** below, and with it the data move that a different ID needed.
+
+Umbrel's guide says a community store's app IDs start with the store's ID and a dash. umbrelOS itself checks only `app.id.startsWith(storeId)` (`app-repository.ts`), so an app named exactly as its store, `accordion` in the store `accordion`, is listed and installs.
+
+When two stores offer the same ID, umbrelOS uses the first store in its list (`resolvedApps` in `app-store.ts`). The official store always comes first, and added stores follow. An installed app is tied to its ID, not to the store it came from, and installs and updates look the ID up the same way. So once the official store lists `accordion`, every tester's Accordion takes its updates from there, with the same data folder and address, and the community store's copy is hidden.
+
+For that to be safe:
+
+- **Both packages are the same app.** The compose services, volumes, data paths, and hooks match. Only the manifest's `icon`, `gallery`, and `submission` differ.
+- **The official package starts at the community store's latest version.** While the pull request is open, a new release goes into it as well as into the community store, so testers never move to an older version.
+- **The app request and the pull request say why the IDs match:** testers move over without a data migration.
+
+This relies on how umbrelOS behaves today, which Umbrel doesn't document. If umbrelOS starts requiring the dash, the community store stops listing the app. Installed copies keep running but can't update until the ID changes.
+
+#### The official rules, applied from the start
+
+- **The manifest:** `id: accordion` to match the folder, `manifestVersion` 1 (2.0 only with `requiresHttps`), `storage: dataRoot: data`, and `releaseNotes` empty for the first version. The community copy sets `icon` and `gallery` to images in its repo and `submission` to the repo. The official copy leaves out `icon`, sets `gallery: []`, and names the pull request in `submission`, since Umbrel makes the icon and gallery from the logo and screenshots sent with the pull request.
+- **Images:** public, `linux/amd64` and `linux/arm64`, pinned by tag and index digest, no `build:`, `restart: on-failure`, user 1000.
+- **Ports:** the manifest's port can't be one any other app in the store uses, and ports 80, 443, 2000, and 40000–49999 are taken. In the store today, 8443 is published by Buzz and Mattermost, 8080 by Appwrite, and 51820 by WireGuard. 25, 465, 587, 993, and 5353 are free. Accordion's defaults for HTTPS, remote access, and links move to ports no app in the store uses, checked by a script when the package is made, and Mail's ports ([decision 44](0044-the-mail-engine.md)) stay as they are.
+- **Host access, explained in the pull request:** host networking for asking the router for ports, finding the home address, and announcing `accordion.local`, which is the case Umbrel's guide allows it for. The worker container ([decision 29](0029-sandboxing-workers-without-landlock.md)) adds `CAP_SETUID` and `CAP_SETGID`, but has no network, no data folder, and a read-only file system, so it has less access than the server. Umbrel asks for extra care when host networking and added capabilities come together, so the request explains how the two containers split the work.
+- **No Umbrel login in front.** A host-network app can't use `app_proxy`, so Accordion's own accounts guard it, as on every other install.
+- **Linting:** Umbrel's `npm run lint:apps -- accordion --check-images` passes before the pull request, and its testing guide (`umbrel-test-app`) is followed on the Pi.
+
+#### Updates after the move
+
+Umbrel updates most apps itself. Developers who ship their own updates open a pull request for each version, and Accordion does that, so a release reaches the official store after Umbrel's review. The release step that updates `accordion-umbrel` then opens that pull request instead. The community store's copy can stay, since umbrelOS hides it behind the official one.
+
 ### Revisit this decision if
 
 - The sandbox launcher doesn't work in Umbrel's containers.
+- umbrelOS starts requiring a dash after a community store's ID, or changes which store wins for the same app ID.
+- Umbrel turns down Accordion for the official App Store.
 - The Pi can't run Accordion's previews alongside the household's other apps without slowing them.
 - Umbrel's App Store rules change to forbid host networking for apps like this.
 - umbrelOS adds a rollback for app updates, which would replace Accordion's database copy.
@@ -177,8 +232,8 @@ Docker's default seccomp profile has allowed Landlock's system calls since 2022 
 ## Consequences
 
 - **A new repo,** `accordion-umbrel`, made with `scripts/new-repo.sh`, holding the community app store. umbrelOS adds a store by its Git address and reads `umbrel-app-store.yml` at its root, so the store can't be a folder in the `accordion` repo without every Umbrel device cloning the whole suite.
-- **The store's ID is `accordion` and the app's is `accordion-suite`,** since an app's ID has to start with its store's ID. The app's ID names its data folder and can't change after release. An app in the official App Store gets an ID without the prefix, so moving there later means moving each install's data, which the official listing has to explain.
-- **The app's icon and screenshots live in its folder** in the store repo, and the manifest's `icon` and `gallery` give their full raw GitHub addresses, as other community stores do. Without `icon`, umbrelOS falls back to `https://getumbrel.github.io/umbrel-apps-gallery/<app-id>/icon.svg`, Umbrel's own gallery, which has no Accordion. A separate gallery repo served by GitHub Pages, as Umbrel runs for its App Store, isn't needed for one app. The official App Store hosts its own images.
+- **The store's ID and the app's are both `accordion`** (changed December 31 from `accordion-suite`; see [One ID in both stores](#one-id-in-both-stores)). The app's ID names its data folder and can't change after release.
+- **The community copy's icon and screenshots live in its folder** in the store repo, and the manifest's `icon` and `gallery` give their full raw GitHub addresses, as other community stores do. Without `icon`, umbrelOS falls back to `https://getumbrel.github.io/umbrel-apps-gallery/<app-id>/icon.svg`, Umbrel's own gallery, which has no Accordion. A separate gallery repo served by GitHub Pages, as Umbrel runs for its App Store, isn't needed for one app. The official App Store hosts its own images.
 - **The release workflow builds and pushes the image** after signing, and `packaging/README.md` gains the step that updates the store.
 - **The server gains a container mode:** HTTPS on a port other than 443, an address that includes the port, a plain HTTP page for the launch button, an Updates page that defers to umbrelOS, and a database copy before migrations.
 - **Server health** checks for the image's programs as it checks the .deb's dependencies.
