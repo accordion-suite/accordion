@@ -25,6 +25,7 @@ use accordion_gateway::local_name::{LOCAL_NAME, LocalName, LocalNameStatus};
 use accordion_gateway::redirect::redirect_to_https;
 use accordion_gateway::tls::{self, CertStore};
 use accordion_module::{Services, Stopping};
+use accordion_server::before_update;
 use accordion_server::connections::Switches;
 use accordion_server::health::{Health, NameHealth, OcrHealth, TranscriptHealth};
 use accordion_server::link_sharing::{self, LinkSharing, Site as LinkSite};
@@ -33,7 +34,7 @@ use accordion_server::remote::{RemoteAccess, Site as RemoteSite};
 use accordion_server::server_name::ServerNames;
 use accordion_server::setup::{self, SETUP_CODE_FILE, Setup, SetupOptions};
 use accordion_server::transcripts as transcripts_setup;
-use accordion_server::updates::{UpdateSource, Updates};
+use accordion_server::updates::{UpdateSource, UpdatedBy, Updates};
 use accordion_server::web::WebApp;
 use accordion_server::{AppState, Site, modules, router};
 use accordion_types::Role;
@@ -84,9 +85,14 @@ Settings, from environment variables:
   ACCORDION_LOCAL_NAME    on announces accordion.local on the home network,
                           where people find the setup wizard and, later, the
                           redirect to the server's name (default: on)
+  ACCORDION_REMOTE_PORT   The UDP port remote access offers until an admin
+                          chooses one in Settings (default: 51820)
   ACCORDION_RESTIC        The full path to restic, the program that makes
                           backups (default: restic next to accordion, or on
                           PATH)
+  ACCORDION_UPDATED_BY    accordion installs updates from Settings, or with the
+                          install command. umbrel leaves them to umbrelOS's App
+                          Store (default: accordion)
   ACCORDION_UPDATE_URL    Where to look for updates, for trying a test release.
                           Releases still have to be signed with the release
                           key (default: GitHub's newest release)
@@ -219,7 +225,7 @@ async fn serve() -> Result<Served, Box<dyn Error>> {
         let _ = std::fs::remove_file(data_dir.join(SETUP_CODE_FILE));
         tracing::info!("finished restoring the backup");
     }
-    let db = open_database(&data_dir)?;
+    let db = open_database(&data_dir).await?;
     let identity = Identity::new(db.clone()).await?;
     let storage = Storage::open(db.clone(), identity.clone(), &data_dir.join("storage")).await?;
     let events = Events::open(db.clone()).await?;
@@ -238,7 +244,9 @@ async fn serve() -> Result<Served, Box<dyn Error>> {
     )
     .await?;
     let switches = Switches::open(db.clone()).await?;
-    let remote = RemoteAccess::open(db.clone(), identity.clone()).await?;
+    let remote = RemoteAccess::open(db.clone(), identity.clone())
+        .await?
+        .with_default_port(remote_port()?);
     let link_sharing = LinkSharing::open(db.clone()).await?;
     let server_names = ServerNames::open(db.clone()).await?;
     let time_zones = TimeZones::open(db.clone()).await?;
@@ -1124,12 +1132,33 @@ fn gateway_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("gateway")
 }
 
-fn open_database(data_dir: &Path) -> Result<Database, Box<dyn Error>> {
-    Ok(Database::open(&data_dir.join("accordion.db"))?)
+/// Opens the database. Where umbrelOS installs updates, a new version's
+/// first start copies it first, since umbrelOS can't roll an update back.
+async fn open_database(data_dir: &Path) -> Result<Database, Box<dyn Error>> {
+    let path = data_dir.join("accordion.db");
+    let existed = path.exists();
+    let db = Database::open(&path)?;
+    if UpdatedBy::from_env()? == UpdatedBy::Umbrel {
+        let version = env!("CARGO_PKG_VERSION");
+        let made = before_update::copy_database(&db, data_dir, existed, version)
+            .await
+            .map_err(|err| {
+                format!(
+                    "Accordion couldn't copy its database before starting version {version}: \
+                     {err}. Check that the drive has space for another copy of {}, then start \
+                     Accordion again.",
+                    path.display()
+                )
+            })?;
+        if let Some(copy) = made {
+            tracing::info!(copy = %copy.display(), "copied the database before starting {version}");
+        }
+    }
+    Ok(db)
 }
 
 async fn start_identity(data_dir: &Path) -> Result<Identity, Box<dyn Error>> {
-    Ok(Identity::new(open_database(data_dir)?).await?)
+    Ok(Identity::new(open_database(data_dir).await?).await?)
 }
 
 /// Whether the wizard skips the setup code for its first 30 minutes.
@@ -1307,6 +1336,20 @@ fn app_listen(variable: &str, port: u16) -> Result<SocketAddr, String> {
         IpAddr::V6(std::net::Ipv6Addr::UNSPECIFIED),
         port,
     ))
+}
+
+/// The UDP port remote access offers until an admin chooses one.
+fn remote_port() -> Result<u16, String> {
+    let Ok(value) = std::env::var("ACCORDION_REMOTE_PORT") else {
+        return Ok(accordion_gateway::tunnel::DEFAULT_PORT);
+    };
+    match value.trim().parse::<u16>() {
+        Ok(port) if port > 0 => Ok(port),
+        _ => Err(format!(
+            "ACCORDION_REMOTE_PORT is \"{value}\", which isn't a port. Set it to a number from \
+             1 to 65535, such as 51822."
+        )),
+    }
 }
 
 /// Docker and Podman each leave a file at the root of the container.

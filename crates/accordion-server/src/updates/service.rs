@@ -133,6 +133,45 @@ pub struct UpdateSource {
     pub helper: PathBuf,
     /// Where the desktop app's releases are, or `None` to not look.
     pub desktop: Option<DesktopSource>,
+    /// What installs Accordion's updates on this server.
+    pub updated_by: UpdatedBy,
+}
+
+/// What installs Accordion's updates on this server.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum UpdatedBy {
+    /// Accordion itself, through the update helper, or the install command
+    /// where there's no helper.
+    #[default]
+    Accordion,
+    /// umbrelOS, from its App Store (decision 27). It has no rollback, so
+    /// Accordion copies its database before a new version's first start.
+    Umbrel,
+}
+
+impl UpdatedBy {
+    /// The name the API and `ACCORDION_UPDATED_BY` use.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Accordion => "accordion",
+            Self::Umbrel => "umbrel",
+        }
+    }
+
+    /// `ACCORDION_UPDATED_BY`, or Accordion when it isn't set.
+    pub fn from_env() -> Result<Self, String> {
+        match std::env::var("ACCORDION_UPDATED_BY")
+            .as_deref()
+            .map(str::trim)
+        {
+            Err(_) | Ok("accordion") => Ok(Self::Accordion),
+            Ok("umbrel") => Ok(Self::Umbrel),
+            Ok(other) => Err(format!(
+                "ACCORDION_UPDATED_BY is \"{other}\". Set it to accordion, or to umbrel when \
+                 umbrelOS installs Accordion's updates."
+            )),
+        }
+    }
 }
 
 impl UpdateSource {
@@ -143,6 +182,7 @@ impl UpdateSource {
             allow_http: false,
             helper: PathBuf::from(HELPER),
             desktop: Some(DesktopSource::github()),
+            updated_by: UpdatedBy::Accordion,
         }
     }
 
@@ -151,6 +191,7 @@ impl UpdateSource {
     /// with the key built into this program.
     pub fn from_env() -> Result<Self, String> {
         let mut source = Self::github();
+        source.updated_by = UpdatedBy::from_env()?;
         if let Ok(url) = std::env::var("ACCORDION_UPDATE_URL") {
             let url = url.trim().trim_end_matches('/');
             if !(url.starts_with("https://") || url.starts_with("http://")) {
@@ -214,6 +255,9 @@ pub struct UpdateStatus {
     /// The update helper is installed, so this server can install updates
     /// itself.
     pub can_install: bool,
+    /// What installs updates here. Only Accordion's own installs them from
+    /// the Updates page or after the nightly backup.
+    pub updated_by: UpdatedBy,
     /// An update that's downloading, or that the helper is installing.
     pub installing: Option<Installing>,
     /// Why the last update didn't reach the helper, such as a download that
@@ -295,6 +339,10 @@ pub enum Error {
          installed. Install the update with the install command instead."
     )]
     NoHelper,
+    #[error(
+        "umbrelOS installs Accordion's updates on this server. Update it from umbrelOS's App Store."
+    )]
+    UpdatedByUmbrel,
     #[error("Accordion is already installing {0}.")]
     Busy(String),
     #[error("Accordion couldn't download the update: {0}. Try again later.")]
@@ -488,8 +536,9 @@ impl Updates {
                 .and_then(|manifest| manifest.release(from_millis(first_seen)))
                 .ok()
         });
-        let can_install =
-            source.helper.is_file() && accordion_update::debian_architecture().is_some();
+        let can_install = source.updated_by == UpdatedBy::Accordion
+            && source.helper.is_file()
+            && accordion_update::debian_architecture().is_some();
         let (status, _) = watch::channel(UpdateStatus {
             installed,
             newest,
@@ -498,6 +547,7 @@ impl Updates {
             automatic: state.automatic,
             check_on: state.check_on,
             can_install,
+            updated_by: source.updated_by,
             installing: state.installing,
             install_problem: None,
             history,

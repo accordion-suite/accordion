@@ -3,7 +3,7 @@
 - **Status:** Accepted, updated December 31, 2026
 - **Date:** November 12, 2026
 
-On December 31, 2026, the developer chose to aim for Umbrel's official App Store, with the community store for open testing until then. See [Toward the official App Store](#toward-the-official-app-store).
+On December 31, 2026, the developer chose to aim for Umbrel's official App Store, with the community store for open testing until then. See [Toward the official App Store](#toward-the-official-app-store). The image and the server's container mode were built the same day; **The image**, **Ports and addresses**, and **Updates** below describe them as built.
 
 ## Context
 
@@ -136,18 +136,18 @@ Option A is the only option that gives the household daily use on the Pi it has,
 ### The image
 
 - **Built from the release's signed .deb,** so the container runs the same program. The image's build checks `SHA256SUMS.sig` against the release key before it installs the package.
-- **Debian 13 slim as the base,** with the package's dependencies and recommended programs: libvips, poppler, ffmpeg, LibreOffice, and the others from decision 26. LibreOffice makes the image large, around 1 GB.
+- **Debian 13 slim as the base,** with the package's dependencies and recommended programs: libvips, poppler, ffmpeg, LibreOffice, and the others from decision 26. LibreOffice makes the image large: 1.69 GB unpacked for 0.8.2.
 - **Published to GitHub's container registry** under `accordion-suite`, for `linux/amd64` and `linux/arm64`, after the release is signed. The store pins it by tag and digest.
-- **Runs as user 1000,** as Umbrel expects, with no extra capabilities.
-- **The compose file stands in for the systemd unit's limits on the server:** `no-new-privileges`, every capability dropped, and a read-only file system except the data folder and a temporary folder. Docker has nothing like systemd's `MemoryDenyWriteExecute`, so the server loses that one limit. Workers keep all of theirs, since the launcher applies them itself.
+- **Runs as user 1000,** as Umbrel expects. Each container starts as root with only the capabilities its compose service adds, and `packaging/container/start` switches to user 1000 keeping just one set as ambient capabilities, since Docker gives a non-root user's processes none: `CAP_NET_BIND_SERVICE` for the server (Mail's ports), and `CAP_SETUID` and `CAP_SETGID` for the worker service (decision 29).
+- **The compose file stands in for the systemd unit's limits on the server:** `no-new-privileges`, every other capability dropped, and a read-only file system except the data folder and a temporary folder. Docker has nothing like systemd's `MemoryDenyWriteExecute`, so the server loses that one limit. Workers keep all of theirs, since the launcher applies them itself.
 
 The image is signed only by the registry's digest, unlike the .deb, whose signature comes from a key kept offline. Signing the image the same way, for example with an attestation made from the offline key, can come later.
 
 ### Ports and addresses
 
-- **Accordion's HTTPS listener moves off 443,** to 8443 by default, so the server's address becomes `https://<name>:8443`. Passkeys work, since a passkey belongs to a name, not a port. The tunnel for remote access carries the same port.
+- **Accordion's HTTPS listener moves off 443,** to 9443 in the compose file (8443 is taken in Umbrel's store), so the server's address becomes `https://<name>:9443`. Passkeys work, since a passkey belongs to a name, not a port. The tunnel for remote access carries the same port.
 - **The manifest's port serves plain HTTP,** for the setup wizard and, after setup, a page that sends people to the HTTPS address. umbrelOS puts its own HTTPS in front of it.
-- **Remote access and links publish their ports** as on other installs: UDP 51820, and the links port.
+- **Remote access and links publish their ports** as on other installs. Remote access offers UDP 51822 (`ACCORDION_REMOTE_PORT`), since Umbrel's WireGuard app uses 51820 and 51821, and links listen on 8444.
 - **`accordion.local` is announced** next to Umbrel's own `umbrel.local`. Both use multicast DNS on the same machine, which needs testing.
 
 ### Setup
@@ -163,8 +163,8 @@ The Umbrel launch button opens Accordion's setup wizard. Decision 5's claim with
 ### Updates
 
 - **Each signed release updates the store repo:** the manifest's version, its release notes, and the image's tag and digest. A script in the `accordion` repo does it, as one more step after signing.
-- **The Updates page says umbrelOS updates this server,** and links to the release notes, instead of offering to install.
-- **Before a database migration, Accordion copies the database** next to itself, so a failed update can be undone by hand. umbrelOS doesn't roll back.
+- **The Updates page says umbrelOS updates this server,** and links to the release notes, instead of offering to install. `ACCORDION_UPDATED_BY=umbrel` turns this on, and Server health names umbrelOS's App Store too.
+- **Before a new version's first start, Accordion copies the database** next to itself as `accordion-before-<version>.db`, so a failed update can be undone by hand. umbrelOS doesn't roll back. Which migrations will run isn't known until each part opens its tables, so the copy goes by the version that last started (`started-version`), keeps one copy, and never replaces a copy for the same version, so starting again after a failed migration keeps the good one.
 
 ### The worker sandbox
 
@@ -211,7 +211,7 @@ This relies on how umbrelOS behaves today, which Umbrel doesn't document. If umb
 
 - **The manifest:** `id: accordion` to match the folder, `manifestVersion` 1 (2.0 only with `requiresHttps`), `storage: dataRoot: data`, and `releaseNotes` empty for the first version. The community copy sets `icon` and `gallery` to images in its repo and `submission` to the repo. The official copy leaves out `icon`, sets `gallery: []`, and names the pull request in `submission`, since Umbrel makes the icon and gallery from the logo and screenshots sent with the pull request.
 - **Images:** public, `linux/amd64` and `linux/arm64`, pinned by tag and index digest, no `build:`, `restart: on-failure`, user 1000.
-- **Ports:** the manifest's port can't be one any other app in the store uses, and ports 80, 443, 2000, and 40000–49999 are taken. In the store today, 8443 is published by Buzz and Mattermost, 8080 by Appwrite, and 51820 by WireGuard. 25, 465, 587, 993, and 5353 are free. Accordion's defaults for HTTPS, remote access, and links move to ports no app in the store uses, checked by a script when the package is made, and Mail's ports ([decision 44](0044-the-mail-engine.md)) stay as they are.
+- **Ports:** the manifest's port can't be one any other app in the store uses, and ports 80, 443, 2000, and 40000–49999 are taken. In the store today, 8443 is published by Buzz and Mattermost, 8080 by Appwrite, and 51820 and 51821 by WireGuard. 25, 465, 587, 993, and 5353 are free. The compose file moves HTTPS, remote access, and links to ports no app in the store uses (9443, UDP 51822, and 8444, with 8580 as the manifest's port), checked by a script when the package is made, and Mail's ports ([decision 44](0044-the-mail-engine.md)) stay as they are.
 - **Host access, explained in the pull request:** host networking for asking the router for ports, finding the home address, and announcing `accordion.local`, which is the case Umbrel's guide allows it for. The worker container ([decision 29](0029-sandboxing-workers-without-landlock.md)) adds `CAP_SETUID` and `CAP_SETGID`, but has no network, no data folder, and a read-only file system, so it has less access than the server. Umbrel asks for extra care when host networking and added capabilities come together, so the request explains how the two containers split the work.
 - **No Umbrel login in front.** A host-network app can't use `app_proxy`, so Accordion's own accounts guard it, as on every other install.
 - **Linting:** Umbrel's `npm run lint:apps -- accordion --check-images` passes before the pull request, and its testing guide (`umbrel-test-app`) is followed on the Pi.
@@ -235,7 +235,7 @@ Umbrel updates most apps itself. Developers who ship their own updates open a pu
 - **The store's ID and the app's are both `accordion`** (changed December 31 from `accordion-suite`; see [One ID in both stores](#one-id-in-both-stores)). The app's ID names its data folder and can't change after release.
 - **The community copy's icon and screenshots live in its folder** in the store repo, and the manifest's `icon` and `gallery` give their full raw GitHub addresses, as other community stores do. Without `icon`, umbrelOS falls back to `https://getumbrel.github.io/umbrel-apps-gallery/<app-id>/icon.svg`, Umbrel's own gallery, which has no Accordion. A separate gallery repo served by GitHub Pages, as Umbrel runs for its App Store, isn't needed for one app. The official App Store hosts its own images.
 - **The release workflow builds and pushes the image** after signing, and `packaging/README.md` gains the step that updates the store.
-- **The server gains a container mode:** HTTPS on a port other than 443, an address that includes the port, a plain HTTP page for the launch button, an Updates page that defers to umbrelOS, and a database copy before migrations.
+- **The server gains a container mode:** HTTPS on a port other than 443, an address that includes the port, a plain HTTP page for the launch button, an Updates page that defers to umbrelOS, and a database copy before migrations. Built December 31: the listeners were already settings, and `ACCORDION_REMOTE_PORT` and `ACCORDION_UPDATED_BY` are new.
 - **Server health** checks for the image's programs as it checks the .deb's dependencies.
 - **The admin guide** gets a page for umbrelOS: adding the store, installing, and where the data lives.
 - **Decision 9's open question about testing on the Pi** gets a second answer: test sessions from the SD card for the .deb, and the Umbrel app for daily use.

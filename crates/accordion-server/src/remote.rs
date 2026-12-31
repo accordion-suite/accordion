@@ -122,6 +122,10 @@ pub struct RemoteAccess {
     /// The tunnel addresses of temporary keys whose code or setup just
     /// ended, kept for [`LEAVING_KEY`] so the last reply gets out.
     leaving: Arc<watch::Sender<HashSet<Ipv4Addr>>>,
+    /// The UDP port offered until an admin saves one: [`DEFAULT_PORT`], or
+    /// another where that one is taken, such as on umbrelOS, whose
+    /// WireGuard app uses it.
+    default_port: u16,
 }
 
 /// What runs once the server serves its routes.
@@ -226,7 +230,16 @@ impl RemoteAccess {
             trusted: Arc::new(watch::channel(HashSet::new()).0),
             setups: Arc::new(watch::channel(HashMap::new()).0),
             leaving: Arc::new(watch::channel(HashSet::new()).0),
+            default_port: DEFAULT_PORT,
         })
+    }
+
+    /// Offers `port` in place of [`DEFAULT_PORT`] until an admin saves one.
+    /// A port already saved stays.
+    #[must_use]
+    pub fn with_default_port(mut self, port: u16) -> Self {
+        self.default_port = port;
+        self
     }
 
     /// Turns remote access on or off, and sets its port. The first time,
@@ -1168,7 +1181,9 @@ async fn status(
         available: running.is_some(),
         named: running.is_some_and(|running| running.name.is_some()),
         on,
-        port: saved.as_ref().map_or(DEFAULT_PORT, |saved| saved.port),
+        port: saved
+            .as_ref()
+            .map_or(remote.default_port, |saved| saved.port),
         network: saved.as_ref().map(|saved| saved.network.to_string()),
         endpoint: running.map(|running| running.endpoint.clone()),
         home_address: current.home.map(|home| home.to_string()),
@@ -1215,12 +1230,8 @@ async fn status(
 #[derive(Deserialize)]
 struct Settings {
     on: bool,
-    #[serde(default = "default_port")]
-    port: u16,
-}
-
-fn default_port() -> u16 {
-    DEFAULT_PORT
+    /// The saved port, or else the default, when left out.
+    port: Option<u16>,
 }
 
 /// `PUT /api/remote-access`: turns remote access on or off, and sets its
@@ -1238,25 +1249,25 @@ async fn set(
             "Remote access isn't running on this server yet. Try again in a moment.",
         ));
     }
-    if settings.port == 0 {
+    let before = remote.saved.borrow().clone();
+    let port = settings
+        .port
+        .or(before.as_ref().map(|saved| saved.port))
+        .unwrap_or(remote.default_port);
+    if port == 0 {
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
             "Choose a port from 1 to 65535.",
         ));
     }
-    let before = remote.saved.borrow().clone();
-    remote
-        .set(settings.on, settings.port)
-        .await
-        .map_err(|err| {
-            tracing::error!(%err, "couldn't save the remote access settings");
-            ApiError::server_problem()
-        })?;
-    let changed =
-        before.is_none_or(|before| before.on != settings.on || before.port != settings.port);
+    remote.set(settings.on, port).await.map_err(|err| {
+        tracing::error!(%err, "couldn't save the remote access settings");
+        ApiError::server_problem()
+    })?;
+    let changed = before.is_none_or(|before| before.on != settings.on || before.port != port);
     if changed {
         let details = if settings.on {
-            serde_json::json!({ "on": true, "port": settings.port })
+            serde_json::json!({ "on": true, "port": port })
         } else {
             serde_json::json!({ "on": false })
         };
@@ -1269,7 +1280,7 @@ async fn set(
     }
     tracing::info!(
         user = %me.user.id,
-        port = settings.port,
+        port,
         "turned remote access {}",
         if settings.on { "on" } else { "off" }
     );

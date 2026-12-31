@@ -9,7 +9,7 @@ use accordion_core::identity::{AuthMethod, Client, Identity, NewUser};
 use accordion_gateway::Peer;
 use accordion_server::health::Health;
 use accordion_server::network::AdminAccess;
-use accordion_server::updates::{DesktopSource, UpdateSource, Updates};
+use accordion_server::updates::{DesktopSource, UpdateSource, UpdatedBy, Updates};
 use accordion_server::{AppState, Site, router};
 use accordion_types::Role;
 use accordion_update::PublicKey;
@@ -173,6 +173,16 @@ async fn open_updates(
     key: &Ed25519KeyPair,
     installed: &str,
 ) -> Updates {
+    open_updates_by(data, base, key, installed, UpdatedBy::Accordion).await
+}
+
+async fn open_updates_by(
+    data: &tempfile::TempDir,
+    base: &str,
+    key: &Ed25519KeyPair,
+    installed: &str,
+    updated_by: UpdatedBy,
+) -> Updates {
     let db = Database::open(&data.path().join("accordion.db")).unwrap();
     Updates::open(
         db,
@@ -185,6 +195,7 @@ async fn open_updates(
                 releases: base.replace("/latest/download", "/desktop/releases"),
                 downloads: base.replace("/latest/download", "/desktop/download/"),
             }),
+            updated_by,
         },
         installed.parse().unwrap(),
         data.path(),
@@ -196,11 +207,20 @@ async fn open_updates(
 /// Starts a server running `installed`, with an owner and a standard user,
 /// that looks for releases at `base`.
 async fn start(base: &str, key: &Ed25519KeyPair, installed: &str) -> Server {
+    start_by(base, key, installed, UpdatedBy::Accordion).await
+}
+
+async fn start_by(
+    base: &str,
+    key: &Ed25519KeyPair,
+    installed: &str,
+    updated_by: UpdatedBy,
+) -> Server {
     let data = tempfile::tempdir().unwrap();
     std::fs::write(data.path().join("helper"), "").unwrap();
     let db = Database::open(&data.path().join("accordion.db")).unwrap();
     let identity = Identity::new(db).await.unwrap();
-    let updates = open_updates(&data, base, key, installed).await;
+    let updates = open_updates_by(&data, base, key, installed, updated_by).await;
     let mut tokens = Vec::new();
     for (username, role) in [("alex", Role::Owner), ("sam", Role::User)] {
         let user = identity
@@ -766,6 +786,43 @@ async fn some_updates_need_the_install_command() {
         without.install().await,
         Err(accordion_server::updates::Error::NoHelper)
     ));
+}
+
+/// On umbrelOS, its App Store installs updates (decision 27), so the page
+/// only tells of them, even with a helper there.
+#[tokio::test]
+async fn umbrel_installs_updates_where_it_runs_accordion() {
+    let key = key_pair();
+    let releases = Releases::default();
+    let base = releases.clone().serve().await;
+    releases.publish(&key, "0.2.0", true);
+    let server = start_by(&base, &key, "0.1.0", UpdatedBy::Umbrel).await;
+    let status = server.check().await;
+    assert_eq!(status["waiting"], true, "{status}");
+    assert_eq!(status["updated_by"], "umbrel");
+    assert_eq!(status["can_install"], false);
+    // Not even a security fix installs on its own.
+    assert_eq!(status["installs_from"], Value::Null);
+    let (code, body) = server
+        .send("POST", "/api/updates/install", &server.owner)
+        .await;
+    assert_eq!(code, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(
+        body["error"]
+            .as_str()
+            .unwrap()
+            .contains("umbrelOS's App Store"),
+        "{body}"
+    );
+    assert!(!server.inbox().join(package("0.2.0")).exists());
+    let health = server.health().await;
+    assert!(
+        health.contains("install it soon. Update it from umbrelOS's App Store."),
+        "{health}"
+    );
+
+    let accordion = start(&base, &key, "0.1.0").await;
+    assert_eq!(accordion.check().await["updated_by"], "accordion");
 }
 
 #[tokio::test]

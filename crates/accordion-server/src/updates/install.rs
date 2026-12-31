@@ -16,7 +16,8 @@ use accordion_update::protocol::{REQUEST, RESULT, Report, Request};
 use accordion_update::{SIGNATURE_FILE, SUMS_FILE, SignedSums, debian_architecture, package_name};
 
 use super::service::{
-    Error, HELPER_TIMEOUT, Installing, Release, Updates, from_millis, millis, read_history,
+    Error, HELPER_TIMEOUT, Installing, Release, UpdatedBy, Updates, from_millis, millis,
+    read_history,
 };
 
 /// The biggest package the server downloads. Today's are about 15 MB.
@@ -33,6 +34,9 @@ impl Updates {
                 return Err(Error::Busy(installing.version.clone()));
             }
             let release = status.waiting().ok_or(Error::NothingWaiting)?;
+            if status.updated_by == UpdatedBy::Umbrel {
+                return Err(Error::UpdatedByUmbrel);
+            }
             if !release.installs_itself {
                 return Err(Error::NeedsInstallCommand(release.version.to_string()));
             }

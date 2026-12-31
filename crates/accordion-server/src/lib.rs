@@ -4,6 +4,7 @@
 mod account;
 mod autoconfig;
 mod backups;
+pub mod before_update;
 pub mod connections;
 mod device;
 mod device_setups;

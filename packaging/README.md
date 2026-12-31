@@ -105,6 +105,11 @@ The same image runs both containers:
 - **Both** have a read-only file system apart from their folders and `/tmp`, and can't gain privileges. They talk through a socket in a folder both mount. The worker service's `/tmp` allows running code, which Docker's `tmpfs` doesn't by default, because LibreOffice maps the code it makes through a file there.
 - **Files and the data folder** are readable only by user 1000, as `UMask=0077` and `StateDirectoryMode=0700` make them on other installs.
 
+The compose file sets what the Umbrel app needs:
+
+- **Ports no app in Umbrel's store uses:** HTTP on 8580 (the dashboard's button), HTTPS on 9443, link sharing on 8444, and remote access on UDP 51822 (`ACCORDION_REMOTE_PORT`) until an admin chooses another. Mail's ports stay as they are.
+- **`ACCORDION_UPDATED_BY=umbrel`:** umbrelOS installs updates from its App Store, so the Updates page and Server health send people there and nothing installs on its own. umbrelOS can't roll an update back, so the first start of a new version copies the database to `accordion-before-<version>.db` in the data folder, replacing the copy the version before made. To undo an update that went wrong, stop the app, replace `accordion.db` with the copy, delete `accordion.db-wal` and `accordion.db-shm`, and run the version before.
+
 Docker gives a non-root user's processes none of the capabilities a compose file adds. So each container starts as root with only the ones it needs, and `start` switches to user 1000 with `setpriv`, keeping its capability as an ambient one.
 
 ## Testing updates

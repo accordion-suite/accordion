@@ -34,6 +34,12 @@ services:
       # The first person to open the wizard within 30 minutes of a start can
       # claim it, as on an appliance with no screen (decision 5).
       ACCORDION_SETUP_WINDOW: "on"
+      # umbrelOS's WireGuard app uses UDP 51820 and 51821.
+      ACCORDION_REMOTE_PORT: "51822"
+      # umbrelOS installs updates, without a rollback, so the Updates page
+      # sends people to its App Store, and a new version's first start
+      # copies the database.
+      ACCORDION_UPDATED_BY: umbrel
     volumes:
       - ./data:/var/lib/accordion
       - ./sockets:/run/accordion

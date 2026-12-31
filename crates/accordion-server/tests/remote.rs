@@ -34,10 +34,19 @@ struct Server {
 }
 
 async fn start() -> Server {
+    start_with(None).await
+}
+
+/// Starts a server whose remote access offers `default_port`, as
+/// `ACCORDION_REMOTE_PORT` sets it, or else 51820.
+async fn start_with(default_port: Option<u16>) -> Server {
     let data = tempfile::tempdir().unwrap();
     let db = Database::open(&data.path().join("accordion.db")).unwrap();
     let identity = Identity::new(db.clone()).await.unwrap();
-    let remote = RemoteAccess::open(db, identity.clone()).await.unwrap();
+    let mut remote = RemoteAccess::open(db, identity.clone()).await.unwrap();
+    if let Some(port) = default_port {
+        remote = remote.with_default_port(port);
+    }
     let home: IpAddr = "192.168.1.20".parse().unwrap();
     let (_connections, work) = remote.start(
         RemoteSite::Unnamed,
@@ -316,6 +325,61 @@ async fn an_admin_turns_it_on_and_people_add_devices() {
     assert_eq!(status, StatusCode::NO_CONTENT);
     wait_for_listening(&server, false).await;
     std::net::UdpSocket::bind(("0.0.0.0", port)).expect("the port is free again");
+}
+
+/// On umbrelOS, WireGuard's app has 51820, so the compose file offers
+/// another port until an admin chooses one.
+#[tokio::test]
+async fn remote_access_can_offer_another_port() {
+    let port = free_port();
+    let server = start_with(Some(port)).await;
+    let (status, access) = server
+        .send("GET", "/api/remote-access", &server.owner, None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{access}");
+    assert_eq!(access["port"], port);
+
+    // Turned on without a port, it takes the one offered.
+    let (status, _) = server
+        .send(
+            "PUT",
+            "/api/remote-access",
+            &server.owner,
+            Some(json!({ "on": true })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    wait_for_listening(&server, true).await;
+    let (_, access) = server
+        .send("GET", "/api/remote-access", &server.owner, None)
+        .await;
+    assert_eq!(access["port"], port);
+
+    // A port the admin chose stays, even when a later change leaves it out.
+    let chosen = free_port();
+    let (status, _) = server
+        .send(
+            "PUT",
+            "/api/remote-access",
+            &server.owner,
+            Some(json!({ "on": true, "port": chosen })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = server
+        .send(
+            "PUT",
+            "/api/remote-access",
+            &server.owner,
+            Some(json!({ "on": false })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, access) = server
+        .send("GET", "/api/remote-access", &server.owner, None)
+        .await;
+    assert_eq!(access["on"], false);
+    assert_eq!(access["port"], chosen);
 }
 
 #[tokio::test]

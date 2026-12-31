@@ -28,7 +28,7 @@ use crate::AppState;
 use crate::internet::{FAILING_FOR, Internet, MailHealth, OtherCertificate};
 use crate::link_sharing::{LinkHealth, LinkSharing};
 use crate::remote::{RemoteAccess, RemoteHealth};
-use crate::updates::{CheckResult, UpdateStatus};
+use crate::updates::{CheckResult, UpdateStatus, UpdatedBy};
 use crate::web::WebApp;
 use accordion_core::packs::{Pack, Packs, State as PackState, Status as PackStatus};
 use accordion_core::texts::{OcrState, OcrStatus, TextStatus};
@@ -1265,10 +1265,11 @@ fn updates_check(status: &UpdateStatus, now: SystemTime) -> Check {
     } else {
         (Level::Ok, "")
     };
-    check(
-        state,
-        format!("{available}{urgency} Updates in Settings says how to install it."),
-    )
+    let how = match status.updated_by {
+        UpdatedBy::Umbrel => "Update it from umbrelOS's App Store.",
+        UpdatedBy::Accordion => "Updates in Settings says how to install it.",
+    };
+    check(state, format!("{available}{urgency} {how}"))
 }
 
 /// A date such as `2026-11-02`, as "November 2, 2026".

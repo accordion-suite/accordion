@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 
 pub use desktop::{DesktopDownloads, DesktopSource, Download};
 pub use service::{
-    CheckResult, Error, Installing, Release, UpdateSource, UpdateStatus, Updates, WAIT,
+    CheckResult, Error, Installing, Release, UpdateSource, UpdateStatus, UpdatedBy, Updates, WAIT,
 };
 
 use crate::{AppState, log};
@@ -83,7 +83,9 @@ fn api_error(err: Error) -> ApiError {
             return ApiError::server_problem();
         }
         Error::NothingWaiting | Error::Busy(_) => StatusCode::CONFLICT,
-        Error::NeedsInstallCommand(_) | Error::NoHelper => StatusCode::UNPROCESSABLE_ENTITY,
+        Error::NeedsInstallCommand(_) | Error::NoHelper | Error::UpdatedByUmbrel => {
+            StatusCode::UNPROCESSABLE_ENTITY
+        }
         Error::Download(_) => StatusCode::BAD_GATEWAY,
     };
     ApiError::new(status, err.to_string())
@@ -104,6 +106,9 @@ struct StatusView {
     /// Whether this page can install the waiting release, rather than the
     /// install command.
     can_install: bool,
+    /// `accordion`, or `umbrel` when umbrelOS installs updates, so the page
+    /// sends people there.
+    updated_by: &'static str,
     /// When the waiting release installs on its own, at the earliest:
     /// after the nightly backup on or after this time.
     installs_from: Option<u64>,
@@ -193,6 +198,7 @@ impl From<&UpdateStatus> for StatusView {
             automatic: status.automatic,
             check_on: status.check_on,
             can_install: status.installable().is_some(),
+            updated_by: status.updated_by.name(),
             installs_from: status.installs_from().map(millis),
             installing: status.installing.as_ref().map(|installing| InstallingView {
                 version: installing.version.clone(),
