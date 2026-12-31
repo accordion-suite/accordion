@@ -1,0 +1,60 @@
+#!/bin/sh
+# Starts Accordion's server or its worker service in a container
+# (decisions 27 and 29), as the systemd units do on other installs.
+#
+# The container starts as root with only the capabilities the compose file
+# adds. This switches to user 1000, which owns the data folder, and keeps
+# just the one each process needs as an ambient capability, since Docker
+# gives a non-root user's processes none of the capabilities it adds:
+#
+#   server   CAP_NET_BIND_SERVICE, for the mail ports below 1024
+#   workers  CAP_SETUID and CAP_SETGID, to run each job as a user of its own
+#
+# The compose file's no-new-privileges means nothing it runs can gain more.
+set -eu
+
+# Files only their owner can read, as the systemd units' UMask=0077 gives
+# other installs. The data folder holds the database, the DNS token, and
+# private keys.
+umask 077
+
+case "${1:-server}" in
+    server)
+        caps=+net_bind_service
+        # The accordion user's home on other installs.
+        export HOME="$ACCORDION_DATA_DIR"
+        ;;
+    workers)
+        caps=+setuid,+setgid
+        export HOME=/tmp
+        ;;
+    *)
+        # Anything else, such as setup-code, runs as user 1000 with nothing
+        # extra.
+        caps=
+        ;;
+esac
+# The server is accordion with no command.
+if [ "$#" -gt 0 ] && [ "$1" = server ]; then
+    shift
+fi
+
+user="${ACCORDION_UID:-1000}"
+group="${ACCORDION_GID:-1000}"
+
+if [ "$(id -u)" != 0 ]; then
+    # Started as another user already, such as with docker run --user:
+    # nothing to switch.
+    exec /usr/bin/accordion "$@"
+fi
+
+# As user 1000, only the owner can open the data folder, as systemd's
+# StateDirectoryMode=0700 gives other installs, whatever made it. The worker
+# service mounts jobs/ on its own, so its jobs don't pass through it.
+exec setpriv --reuid="$user" --regid="$group" --clear-groups \
+    --inh-caps="-all${caps:+,$caps}" --ambient-caps="-all${caps:+,$caps}" \
+    -- /bin/sh -c '
+        if [ "$(stat -c %u "$ACCORDION_DATA_DIR" 2>/dev/null)" = "$(id -u)" ]; then
+            chmod 0700 "$ACCORDION_DATA_DIR"
+        fi
+        exec /usr/bin/accordion "$@"' accordion "$@"

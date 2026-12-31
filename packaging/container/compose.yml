@@ -1,0 +1,72 @@
+# Runs Accordion's container image on a Linux machine with Docker, laid out
+# as the Umbrel app is (decision 27), for trying the image before it goes
+# into the store. From this folder:
+#
+#   mkdir -p data/jobs sockets
+#   VERSION=0.8.2 docker compose up
+#
+# Then open http://<this machine>:8580 for the setup wizard. The folders
+# have to exist first and belong to user 1000, as umbrelOS makes them:
+# Docker would make missing ones as root, and the server couldn't use them.
+
+name: accordion
+
+x-image: &image
+  image: ${ACCORDION_IMAGE:-accordion}:${VERSION:?Set VERSION, such as VERSION=0.8.2}
+
+services:
+  server:
+    <<: *image
+    command: server
+    restart: on-failure
+    # The machine's own network, so Accordion finds its home address, asks
+    # the router for ports, and announces accordion.local.
+    network_mode: host
+    environment:
+      # The setup wizard, then a page that sends people to HTTPS. umbrelOS
+      # opens this port from its dashboard.
+      ACCORDION_HTTP_LISTEN: "[::]:8580"
+      ACCORDION_HTTPS_LISTEN: "[::]:9443"
+      ACCORDION_LINKS_LISTEN: "[::]:8444"
+      # Inside a container Accordion can't tell whether it sees the
+      # machine's network, so say so.
+      ACCORDION_ADDRESS: auto
+      # The first person to open the wizard within 30 minutes of a start can
+      # claim it, as on an appliance with no screen (decision 5).
+      ACCORDION_SETUP_WINDOW: "on"
+    volumes:
+      - ./data:/var/lib/accordion
+      - ./sockets:/run/accordion
+    tmpfs:
+      - /tmp
+    read_only: true
+    cap_drop: [ALL]
+    # The start script keeps only NET_BIND_SERVICE, for the mail ports.
+    cap_add: [NET_BIND_SERVICE, SETUID, SETGID]
+    security_opt:
+      - no-new-privileges:true
+    depends_on: [workers]
+
+  workers:
+    <<: *image
+    command: workers
+    restart: on-failure
+    # No network at all, and of the data folder only jobs/, as the worker
+    # service has on other installs (decision 29).
+    network_mode: none
+    volumes:
+      - ./data/jobs:/var/lib/accordion/jobs
+      - ./sockets:/run/accordion
+    tmpfs:
+      # Docker mounts tmpfs noexec, but LibreOffice maps the code it makes
+      # through a file here, since a job's memory can't be both writable and
+      # runnable (decision 29).
+      - /tmp:exec,mode=1777
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [SETUID, SETGID]
+    security_opt:
+      - no-new-privileges:true
+    # All jobs together, so a large photo or video can't push out the
+    # machine's other apps.
+    mem_limit: 2g

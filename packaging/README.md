@@ -80,6 +80,33 @@ To make a release:
 
 To try the steps without releasing, open the **Release** workflow on the repo's **Actions** tab, and select **Run workflow**. Then give the run's ID, the number at the end of its address, to both scripts in place of the tag. The signed files stay in `target/release-check/ci`, ready for a test install.
 
+Publishing the release starts the **Container image** workflow, which builds the image below and pushes it as `ghcr.io/accordion-suite/accordion:<version>`. Its summary gives the image's digest, for pinning in the Umbrel app.
+
+## The container image
+
+`container/` holds Accordion's container image, for umbrelOS ([decision 27](../docs/decisions/0027-running-on-umbrelos.md)) and other machines that run Docker.
+
+| File | What it does |
+|---|---|
+| `container/Dockerfile` | Debian 13 with a signed release's `.deb` and every program it recommends, such as LibreOffice and ffmpeg |
+| `container/start` | Starts the server or the worker service as user 1000, with only the capability each needs |
+| `container/compose.yml` | Runs both on a Linux machine with Docker, laid out as the Umbrel app is, for trying an image |
+
+The image is built only from a published, signed release: [`scripts/build-image.sh`](../scripts/build-image.sh) downloads its `.deb` files, `SHA256SUMS`, and `SHA256SUMS.sig`, and the build checks the signature against this repo's `release-key.pem` before it installs anything. To build one for your machine and load it as `accordion:<version>`:
+
+```sh
+scripts/build-image.sh 0.8.2
+```
+
+The same image runs both containers:
+
+- **The server** uses the machine's network, as on other installs, so it can find its home address, ask the router for ports, and announce `accordion.local`. It keeps only `CAP_NET_BIND_SERVICE`, for Mail's ports below 1024.
+- **The worker service** has no network and sees only `jobs/` in the data folder. It keeps `CAP_SETUID` and `CAP_SETGID`, to run each job as a user of its own ([decision 29](../docs/decisions/0029-sandboxing-workers-without-landlock.md)). Its memory is limited to 2 GB for all jobs together.
+- **Both** have a read-only file system apart from their folders and `/tmp`, and can't gain privileges. They talk through a socket in a folder both mount. The worker service's `/tmp` allows running code, which Docker's `tmpfs` doesn't by default, because LibreOffice maps the code it makes through a file there.
+- **Files and the data folder** are readable only by user 1000, as `UMask=0077` and `StateDirectoryMode=0700` make them on other installs.
+
+Docker gives a non-root user's processes none of the capabilities a compose file adds. So each container starts as root with only the ones it needs, and `start` switches to user 1000 with `setpriv`, keeping its capability as an ambient one.
+
 ## Testing updates
 
 [`scripts/upgrade-test.sh`](../scripts/upgrade-test.sh) checks that a server's data survives updates ([decision 12](../docs/decisions/0012-updates.md#testing)). It installs the newest published release, adds an account, files, and a backup, then updates by hand and through the update helper, checking the data after each. Last, it tries a release that doesn't start, and checks that the helper rolls back. CI runs it on each push to `main` and each release tag, on x86_64 and ARM64. It takes about 20 minutes, mostly the helper's wait to see that a new version stays up.
