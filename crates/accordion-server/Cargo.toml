@@ -48,7 +48,7 @@ tower = { version = "0.5.3", features = ["util"] }
 tracing = "0.1.44"
 uuid = { version = "1.28.0", features = ["serde"] }
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
-yasna = "0.6.0"
+yasna = "0.7.0"
 
 [dev-dependencies]
 # The sync client, to connect through its tunnel to real servers in the
