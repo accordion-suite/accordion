@@ -186,9 +186,9 @@ Umbrel changed its rules on December 3, 2026 ([getumbrel/umbrel-apps `03844b76`]
 
 #### The plan
 
-1. **Open an app request now,** as Accordion's developer. It says plainly where Accordion is (test releases since November, one household so far) and asks whether Umbrel would take a pull request now or after open testing.
-2. **Build the package to the official App Store's rules** (below), so moving there changes only the metadata.
-3. **Open testing through `accordion-umbrel`** meanwhile. Testers' issues and release history are what the request points to later.
+1. **Build the package to the official App Store's rules** (below), so moving there changes only the metadata.
+2. **Open testing through `accordion-umbrel`.** Testers' issues and release history are what the request points to.
+3. **Open an app request once the package is built,** as Accordion's developer (the developer's choice, December 31, so the request describes a working package). It says plainly where Accordion is and asks whether Umbrel would take a pull request now or after more open testing.
 4. **Open the pull request** when Umbrel says yes, or once open testing has users to show.
 
 #### One ID in both stores
