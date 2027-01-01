@@ -78,9 +78,15 @@ To make a release:
 
 5. Add anything more to the draft's notes on GitHub, then publish it, either as a pre-release or as the newest release. The install command's `releases/latest` address uses the newest release and skips pre-releases, and so do servers checking for updates. Testers can install a pre-release from its tag's own address, which the release notes give.
 
-To try the steps without releasing, open the **Release** workflow on the repo's **Actions** tab, and select **Run workflow**. Then give the run's ID, the number at the end of its address, to both scripts in place of the tag. The signed files stay in `target/release-check/ci`, ready for a test install.
+6. Publishing the release starts the **Container image** workflow, which builds [the image](#the-container-image) and pushes it as `ghcr.io/accordion-suite/accordion:<version>`. Once it finishes, update the Umbrel app in a clone of `accordion-umbrel` beside this repo:
 
-Publishing the release starts the **Container image** workflow, which builds the image below and pushes it as `ghcr.io/accordion-suite/accordion:<version>`. Its summary gives the image's digest, for pinning in the Umbrel app.
+   ```sh
+   scripts/update-umbrel.py 0.1.0
+   ```
+
+   It looks the image up without signing in, as umbrelOS does, and checks it has `linux/amd64` and `linux/arm64`. Then it writes the version and the release's short notes into the app's manifest, and the image's tag and digest into its compose file, and runs the store's check. It refuses a version older than the app's. Commit the change as "Update Accordion to 0.1.0" and push it, which offers the update in every tester's umbrelOS dashboard. The first time, make the package public in its settings on GitHub first, or the script says it can't read the image.
+
+To try the steps without releasing, open the **Release** workflow on the repo's **Actions** tab, and select **Run workflow**. Then give the run's ID, the number at the end of its address, to both scripts in place of the tag. The signed files stay in `target/release-check/ci`, ready for a test install.
 
 ## The container image
 

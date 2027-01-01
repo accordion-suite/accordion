@@ -162,7 +162,7 @@ The Umbrel launch button opens Accordion's setup wizard. Decision 5's claim with
 
 ### Updates
 
-- **Each signed release updates the store repo:** the manifest's version, its release notes, and the image's tag and digest. A script in the `accordion` repo does it, as one more step after signing.
+- **Each signed release updates the store repo:** the manifest's version, its release notes, and the image's tag and digest. `scripts/update-umbrel.py` in the `accordion` repo does it once the image is pushed, as one more step after publishing. It looks the image up without signing in, as umbrelOS does, and refuses a version older than the app's.
 - **The Updates page says umbrelOS updates this server,** and links to the release notes, instead of offering to install. `ACCORDION_UPDATED_BY=umbrel` turns this on, and Server health names umbrelOS's App Store too.
 - **Before a new version's first start, Accordion copies the database** next to itself as `accordion-before-<version>.db`, so a failed update can be undone by hand. umbrelOS doesn't roll back. Which migrations will run isn't known until each part opens its tables, so the copy goes by the version that last started (`started-version`), keeps one copy, and never replaces a copy for the same version, so starting again after a failed migration keeps the good one.
 
