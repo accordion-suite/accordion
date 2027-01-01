@@ -25,7 +25,7 @@ dependencies = [
  "html5ever",
  "jiff",
  "libc",
- "quick-xml 0.43.0",
+ "quick-xml",
  "rusqlite",
  "rustls",
  "serde_json",
@@ -46,7 +46,7 @@ dependencies = [
 [[package]]
 name = "accordion-docs"
 version = "0.1.0"
-source = "git+https://github.com/accordion-suite/accordion-docs#01108537c2ff0f0a5ba3f673fbd02de3cc10ca50"
+source = "git+https://github.com/accordion-suite/accordion-docs#40c7257bb01d418d40ba3b96ba029751a5b3c617"
 dependencies = [
  "accordion-core",
  "accordion-module",
@@ -57,7 +57,7 @@ dependencies = [
  "ego-tree",
  "jiff",
  "pulldown-cmark",
- "quick-xml 0.42.0",
+ "quick-xml",
  "scraper",
  "serde",
  "serde_json",
@@ -72,7 +72,7 @@ dependencies = [
 [[package]]
 name = "accordion-drive"
 version = "0.1.0"
-source = "git+https://github.com/accordion-suite/accordion-drive#fa5536fd73584a0c6e0e6bc6f49f517b85a07767"
+source = "git+https://github.com/accordion-suite/accordion-drive#ea151d2013cb007aae98712671f295f4683875f4"
 dependencies = [
  "accordion-core",
  "accordion-module",
@@ -96,7 +96,7 @@ dependencies = [
 [[package]]
 name = "accordion-gateway"
 version = "0.1.0"
-source = "git+https://github.com/accordion-suite/accordion-gateway#629d42a218df6d64d1bc9eb52f13822d7870cda2"
+source = "git+https://github.com/accordion-suite/accordion-gateway#3e9a140478329bac0772a9e445a3f98d6ae52022"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -144,7 +144,7 @@ dependencies = [
  "mail-builder",
  "mail-parser",
  "qrcode",
- "quick-xml 0.43.0",
+ "quick-xml",
  "ring",
  "rsa 0.10.0",
  "rustls",
@@ -2974,15 +2974,6 @@ name = "qrcode"
 version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ace1a365f55004297f2cf24acfd96d02966246ca423385273b58a7dc873ee14d"
-
-[[package]]
-name = "quick-xml"
-version = "0.42.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "41b1177fdf999d2321d3fb46ff47159d9c1fb9ad66a4879f8c50a0b504615e9b"
-dependencies = [
- "memchr",
-]
 
 [[package]]
 name = "quick-xml"
